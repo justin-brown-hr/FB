@@ -48,6 +48,23 @@
     return [...new Set(tags)];
   }
 
+  // Budget text and type (hourly / fixed). The bot passes Freelancer's own data in projectHint.
+  let projectHint = null;
+  const BUDGET_RX = /(?:[$€£₹]|\b[A-Z]{3}\s)\s?[\d,.]+(?:\s*[–-]\s*(?:[$€£₹]\s?)?[\d,.]+)?\s*(?:[A-Z]{3})?(?:\s*(?:\/|per)\s*(?:hour|hr|h)\b)?/;
+  const HOURLY_RX = /(?:\/|per)\s*(?:hour|hr|h)\b/i;
+  function pageBudget() {
+    const container = projectDetailsContainer();
+    for (const scope of [container, document.querySelector('main'), document.body]) {
+      const m = scope && (scope.innerText || '').match(BUDGET_RX);
+      if (m) return { text: m[0].replace(/\s+/g, ' ').trim(), hourly: HOURLY_RX.test(m[0]) };
+    }
+    return { text: '', hourly: /\bhourly\b/i.test((container && container.innerText) || '') };
+  }
+  function projectType() {
+    if (projectHint && typeof projectHint.hourly === 'boolean') return { hourly: projectHint.hourly, text: projectHint.budgetText || pageBudget().text };
+    return pageBudget();
+  }
+
   function projectText() {
     const container = projectDetailsContainer();
     const title = projectTitle();
@@ -63,10 +80,12 @@
     details = details.split(/\n(?:Place a bid on this project|Report Project|About the client)\b/i)[0].trim();
 
     const skills = projectSkills(container);
-    const budget = (document.body.innerText.match(/[$€£₹]\s?[\d,.]+\s*[–-]\s*[\d,.]+\s*[A-Z]{3}(?:\s*\/\s*hour)?/) || [])[0];
+    const type = projectType();
+    const budget = type.text ? type.text + (type.hourly && !HOURLY_RX.test(type.text) ? ' per hour' : '') : '';
 
-    const parts = [`Project title: ${title}`, `URL: ${location.href.split(/[?#]/)[0]}`];
-    if (budget && !details.includes(budget)) parts.push(`Budget: ${budget}`);
+    const parts = [`Project title: ${title}`, `URL: ${location.href.split(/[?#]/)[0]}`,
+      `Project type: ${type.hourly ? 'Hourly (bid an hourly rate)' : 'Fixed price'}`];
+    if (budget) parts.push(`Budget: ${budget}`);
     if (skills.length && !/Skills Required/i.test(details)) parts.push(`Skills: ${skills.join(', ')}`);
     parts.push('', details);
     return parts.join('\n');
@@ -209,7 +228,7 @@
   // Fill the whole bid form from Claude's full reply.
   // success = profile matched + code box found + every field filled.
   async function fillBidForm(reply) {
-    const r = P.parseBidResponse(reply);
+    const r = P.parseBidResponse(reply, { hourly: projectType().hourly });
     const filled = [], problems = [];
 
     if (!r.bid) problems.push('no code box');
@@ -221,8 +240,8 @@
     }
     if (r.amount != null) {
       const inp = findAmountInput();
-      if (inp) { fillInput(inp, r.amount); filled.push(['Bid amount', '$' + r.amount]); } else problems.push('Bid Amount field not found on the page.');
-    } else problems.push('No price in the Profile line.');
+      if (inp) { fillInput(inp, r.amount); filled.push([r.hourly ? 'Hourly rate' : 'Bid amount', '$' + r.amount + (r.hourly ? '/h' : '')]); } else problems.push('Bid Amount field not found on the page.');
+    } else problems.push(r.rateMissing ? 'Hourly project, but the reply gives a fixed price (no hourly rate).' : 'No price in the Profile line.');
     if (r.days != null) {
       const inp = findPeriodInput();
       if (inp) { fillInput(inp, r.days); filled.push(['Delivery', r.days + (r.days === 1 ? ' day' : ' days')]); } else problems.push('Delivery field not found on the page.');
@@ -236,7 +255,7 @@
     } else {
       copyText(reply).catch(() => {});
     }
-    return { success: !!(r.profile && r.bid), filled, problems, parsed: r };
+    return { success: !!(r.profile && r.bid) && !r.rateMissing, filled, problems, parsed: r };
   }
 
   // ---------------- place bid ----------------
@@ -395,7 +414,7 @@
     if (r.success) {
       // green: profile · budget · timeline (+ a note if a form field could not be set)
       const p = r.parsed;
-      const parts = [p.profile.option, p.amount != null ? '$' + p.amount : null, p.days != null ? p.days + (p.days === 1 ? ' day' : ' days') : null].filter(Boolean);
+      const parts = [p.profile.option, p.amount != null ? '$' + p.amount + (p.hourly ? '/h' : '') : null, p.days != null ? p.days + (p.days === 1 ? ' day' : ' days') : null].filter(Boolean);
       setBidReady(true);
       showAlert({
         kind: 'ok',
@@ -403,7 +422,7 @@
       });
     } else {
       // red alert = failed; the text is just Claude's reply (it explains why)
-      showAlert({ kind: 'err', marquee: true, text: oneLine(reply) || r.problems.join(' · ') });
+      showAlert({ kind: 'err', marquee: true, text: r.parsed.rateMissing ? r.problems.join(' · ') : (oneLine(reply) || r.problems.join(' · ')) });
     }
   }
 
@@ -525,6 +544,7 @@
 
   async function autoBid(opts) {
     pauseRange = [Number(opts.pauseMin) || 0, Number(opts.pauseMax) || 0];
+    projectHint = typeof opts.hourly === 'boolean' ? { hourly: opts.hourly, budgetText: opts.budgetText || '' } : null;
     if (!isProjectPage()) return { ok: false, reason: 'Not a project page.' };
     if (!panel) buildPanel();
 
@@ -537,7 +557,7 @@
     const w = await writeBid();
     if (!w.ok) return { ok: false, reason: w.error };
     const r = w.result;
-    if (!r.success) return { ok: false, reason: oneLine(w.reply).slice(0, 300) || r.problems.join(' · ') };
+    if (!r.success) return { ok: false, reason: r.parsed.rateMissing ? r.problems.join(' · ') : (oneLine(w.reply).slice(0, 300) || r.problems.join(' · ')) };
 
     await pause();
     const placed = await placeBid();
@@ -545,7 +565,7 @@
     const p = r.parsed;
     return {
       ok: placed.ok, reason: placed.ok ? '' : placed.text, sealed: placed.sealed,
-      profile: p.profile && p.profile.option, amount: p.amount, days: p.days, title: projectTitle()
+      profile: p.profile && p.profile.option, amount: p.amount, hourly: p.hourly, days: p.days, title: projectTitle()
     };
   }
 

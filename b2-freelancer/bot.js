@@ -235,7 +235,7 @@ async function findProjects(cfg) {
     if (max == null || max <= min) { await log(`Filtered: ${p.title} — budget ${b.text}${hourly ? '/h' : ''} (need over $${min}${hourly ? '/h' : ''})`); continue; }
     const country = countryOf(users, p.owner_id);
     if (country && skip.includes(country.toLowerCase())) { await log(`Filtered: ${p.title} — client from ${country}`); continue; }
-    picked.push({ id: p.id, title: p.title, url: projectUrl(p), hourly, usd: Math.round(max), country, posted: p.time_submitted || 0 });
+    picked.push({ id: p.id, title: p.title, url: projectUrl(p), hourly, usd: Math.round(max), budget: b.text + (hourly ? ' per hour' : ''), country, posted: p.time_submitted || 0 });
   }
   await setLocal({ botSeen: [...seen].slice(-3000) });
   await setStatus('find', `${counted} new since start, ${picked.length} matched — last check ${new Date().toLocaleTimeString()}`);
@@ -258,7 +258,7 @@ async function bidOn(p, cfg) {
       try {
         r = await chrome.tabs.sendMessage(t.id, {
           type: 'FBA_AUTO_BID',
-          opts: { pauseMin: cfg.pauseMin, pauseMax: cfg.pauseMax, skipCountries: skip }
+          opts: { pauseMin: cfg.pauseMin, pauseMax: cfg.pauseMax, skipCountries: skip, hourly: !!p.hourly, budgetText: p.budget || '' }
         });
       } catch (e) {
         if (!/message channel closed|Receiving end does not exist|port closed/i.test(e.message) || attempt === 3) throw e;
@@ -272,7 +272,7 @@ async function bidOn(p, cfg) {
   }
   if (r?.skipped) { await log(`Skipped: ${p.title} — ${r.reason}`); return; }
   const line = r?.ok
-    ? `✅ Bid placed${r.sealed ? ' (sealed)' : ''}: ${p.title}\n${[r.profile, r.amount != null ? '$' + r.amount : '', r.days != null ? r.days + ' days' : ''].filter(Boolean).join(' · ')}\n${p.url}`
+    ? `✅ Bid placed${r.sealed ? ' (sealed)' : ''}: ${p.title}\n${[r.profile, r.amount != null ? '$' + r.amount + (r.hourly ? '/h' : '') : '', r.days != null ? r.days + ' days' : ''].filter(Boolean).join(' · ')}\n${p.url}`
     : `❌ Bid failed: ${p.title}\n${(r && r.reason) || 'no answer from the page'}\n${p.url}`;
   await tgSend(line);
   await log(line.split('\n').slice(0, 2).join(' — '));
@@ -535,7 +535,7 @@ async function onLiveProject(d) {
 
   const seo = String(d.seo_url || d.id);
   const url = seo.startsWith('http') ? seo : 'https://www.freelancer.com/projects/' + seo;
-  await stackPush([{ id: d.id, title, url, hourly, usd: Math.round(max), country, posted: d.time_submitted || Math.floor(Date.now() / 1000) }]);
+  await stackPush([{ id: d.id, title, url, hourly, usd: Math.round(max), budget: b.text + (hourly ? ' per hour' : ''), country, posted: d.time_submitted || Math.floor(Date.now() / 1000) }]);
   work();
 }
 

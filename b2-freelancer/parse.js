@@ -58,7 +58,7 @@
   }
 
   function parseProfileLine(line) {
-    const out = { profileText: null, amount: null, days: null };
+    const out = { profileText: null, amount: null, days: null, perHour: false, hours: null };
     const body = line.replace(/^\W*profile\s*[:\-–]\s*/i, '').replace(/\*\*/g, '');
     // fields are separated by a middle dot "·" (or " | " / " - " as a fallback)
     let parts = body.split(/\s*·\s*/);
@@ -68,7 +68,15 @@
       const p = raw.trim();
       if (!p) continue;
       const money = p.match(/(?:[$€£₹]|USD|EUR|GBP|INR)\s*([\d,]+(?:\.\d+)?)/i) || p.match(/^([\d,]+(?:\.\d+)?)\s*(?:USD|\$)/i);
-      if (out.amount == null && money) { out.amount = parseFloat(money[1].replace(/,/g, '')); continue; }
+      if (out.amount == null && money) {
+        out.amount = parseFloat(money[1].replace(/,/g, ''));
+        // "$25/hr", "$25 per hour", "$25/h", "$25 an hour"
+        out.perHour = /(\/\s*(h|hr|hrs|hour)\b|\bper\s*(h|hr|hour)\b|\ban?\s+hour\b|\bhourly\b)/i.test(p);
+        // "$150 (6 hours, first milestone)" -> 6 hours of work for that amount
+        const h = p.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b/i);
+        if (h && !out.perHour) out.hours = parseFloat(h[1]);
+        continue;
+      }
       if (out.days == null && /\b(days?|weeks?|months?|hours?|hrs?)\b/i.test(p) && !/[$€£₹]/.test(p)) {
         out.days = parseDays(p);
         if (out.days != null) continue;
@@ -86,17 +94,25 @@
     return fences.reduce((a, b) => (b.length > a.length ? b : a)); // the bid is the biggest box
   }
 
-  function parseBidResponse(text) {
+  // opts.hourly: the project is hourly -> the amount must be an hourly rate
+  function parseBidResponse(text, opts = {}) {
     text = (text || '').replace(/\r\n/g, '\n');
     const lines = text.split('\n');
     const profileIdx = lines.findIndex((l) => /^\W*profile\s*[:\-–]/i.test(l.trim()));
-    const meta = profileIdx >= 0 ? parseProfileLine(lines[profileIdx].trim()) : { profileText: null, amount: null, days: null };
+    const meta = profileIdx >= 0 ? parseProfileLine(lines[profileIdx].trim()) : { profileText: null, amount: null, days: null, perHour: false, hours: null };
+    let amount = meta.amount, rateMissing = false;
+    if (opts.hourly && amount != null && !meta.perHour) {
+      if (meta.hours > 0) amount = Math.round((amount / meta.hours) * 100) / 100; // total for N hours -> hourly rate
+      else { amount = null; rateMissing = true; }                                     // a fixed price on an hourly project
+    }
     const profile = matchProfile(meta.profileText);
     return {
       bid: extractBid(text),            // string, or null when there is no code box
       profileText: meta.profileText,
       profile,                 // { label, option } or null
-      amount: meta.amount,     // number or null
+      amount,                  // number or null (hourly project: the hourly rate)
+      hourly: !!opts.hourly,
+      rateMissing,             // hourly project, but the reply only gave a fixed price
       days: meta.days          // integer or null
     };
   }
