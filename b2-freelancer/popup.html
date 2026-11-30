@@ -27,6 +27,8 @@
 
   <div class="row" style="margin:0 0 6px"><button id="botBtn" style="flex:1;padding:10px">Start bot</button></div>
   <div class="row" style="margin-top:4px"><input id="mmsOn" type="checkbox" style="width:auto"><span>Message alerts to Telegram (MMS)</span></div>
+  <div class="row" style="margin-top:6px"><span style="flex:1">My minimum hourly rate (USD)</span><input id="myMinRate" type="number" min="0" step="1" style="width:80px"></div>
+  <div class="hint">Hourly bids are never filled below this, even if the AI suggests less.</div>
   <div id="botStatus" class="hint" style="white-space:pre-wrap;margin-top:6px"></div>
   <details>
     <summary>Bot settings</summary>

@@ -158,3 +158,7 @@ refreshBotInfo();
 setInterval(refreshBotInfo, 2000);
 $('logCopy').onclick = async () => { await navigator.clipboard.writeText($('botLog').textContent); $('logCopy').textContent = 'Copied ✓'; };
 $('logClear').onclick = async () => { await chrome.storage.local.set({ botLog: [] }); refreshBotInfo(); };
+
+// my minimum hourly rate (used when filling hourly bids)
+chrome.storage.sync.get({ myMinRate: 30 }).then(({ myMinRate }) => { $('myMinRate').value = myMinRate; });
+$('myMinRate').onchange = () => chrome.storage.sync.set({ myMinRate: Math.max(0, Number($('myMinRate').value) || 0) });

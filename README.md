@@ -9,6 +9,7 @@ Two Chrome / Edge extensions that work together:
 
 - **Copy project**: copies the project title, URL, **project type (Hourly / Fixed price)**, exact budget (e.g. `$15.00 – 25.00 USD per hour`), description and skills to the clipboard.
 - **Hourly projects**: the amount filled in is an hourly rate. `$25/hr` is used as is, and `$150 (6 hours)` becomes $25/h. A plain fixed price on an hourly project counts as failed, and the Bid button stays grey.
+  Hourly bids are never filled below **My minimum hourly rate** (B2 popup, default $30): if the AI suggests $25/h, $30 is filled in.
 - **Write bid**: copies the project and sends it to B1. B1 returns Claude's full reply, and B2 picks out the parts and fills the bid form:
 
   ```
