@@ -231,7 +231,8 @@
     const r = P.parseBidResponse(reply, { hourly: projectType().hourly });
     // never bid below your own minimum hourly rate (B2 popup, default $30)
     if (r.hourly && r.amount != null) {
-      const { myMinRate = 30 } = await chrome.storage.sync.get('myMinRate');
+      let myMinRate = 30;
+      try { ({ myMinRate = 30 } = await chrome.storage.sync.get('myMinRate')); } catch (_) {}
       if (Number(myMinRate) > 0 && r.amount < Number(myMinRate)) { r.raisedFrom = r.amount; r.amount = Number(myMinRate); }
     }
     const filled = [], problems = [];
@@ -601,7 +602,19 @@
   // ---------------- live feed: Freelancer's real-time notifications (SockJS over WebSocket) ----------------
   // Opened from this freelancer.com tab, like the website does. Started/stopped by bot.js.
   let ws = null, wsCfg = null, wsState = 'off', wsSubscribedAt = 0, wsAuthTimer = null;
-  const wsSetState = (st) => { wsState = st; chrome.runtime.sendMessage({ type: 'FBA_WS_STATE_CHANGED', state: st }).catch(() => {}); };
+  // After the extension is reloaded, this copy of the script is cut off from it ("Extension context
+  // invalidated"). Then it shuts its live feed down quietly; the new copy in this tab takes over.
+  const extAlive = () => { try { return !!chrome.runtime.id; } catch (_) { return false; } };
+  function orphaned() {
+    wsCfg = null;
+    clearTimeout(wsAuthTimer);
+    if (ws) { try { ws.onclose = null; ws.close(); } catch (_) {} ws = null; }
+  }
+  function toExtension(msg) {
+    if (!extAlive()) { orphaned(); return; }
+    try { chrome.runtime.sendMessage(msg).catch(() => {}); } catch (_) { orphaned(); }
+  }
+  const wsSetState = (st) => { wsState = st; toExtension({ type: 'FBA_WS_STATE_CHANGED', state: st }); };
   const wsSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify([JSON.stringify(o)])); };
   const wsSubscribe = () => {
     clearTimeout(wsAuthTimer);
@@ -617,6 +630,7 @@
     ws = new WebSocket(`wss://notifications.freelancer.com/${server}/${session}/websocket`);
     wsSetState('connecting');
     ws.onmessage = (ev) => {
+      if (!extAlive()) { orphaned(); return; } // extension was reloaded: this copy closes its connection
       const raw = String(ev.data);
       if (raw === 'o') {                    // SockJS open -> log in with this account
         wsSend({ channel: 'auth', body: { hash2: wsCfg.hash2, user_id: wsCfg.userId } });
@@ -633,15 +647,16 @@
         const type = String(m.body.type || '');
         if (type === 'projectSearchActive' && m.body.data && m.body.data.id) {
           if (Date.now() - wsSubscribedAt < 3000) continue; // first batch right after subscribing = not new
-          chrome.runtime.sendMessage({ type: 'FBA_WS_PROJECT', data: m.body.data }).catch(() => {});
+          toExtension({ type: 'FBA_WS_PROJECT', data: m.body.data });
         } else if (/message|thread|chat/i.test(type)) {
-          chrome.runtime.sendMessage({ type: 'FBA_WS_MESSAGE', kind: type }).catch(() => {});
+          toExtension({ type: 'FBA_WS_MESSAGE', kind: type });
         }
       }
     };
     ws.onclose = () => {
       clearTimeout(wsAuthTimer);
       ws = null;
+      if (!extAlive()) { orphaned(); return; }
       if (!wsCfg) { wsSetState('off'); return; }
       wsSetState('reconnecting');
       setTimeout(wsConnect, 5000);

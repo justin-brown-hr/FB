@@ -5,7 +5,15 @@
 (() => {
   const prev = window.__fbaTyper;
   if (prev && typeof prev.alive === 'function' && prev.alive()) return;
+  // Only the newest copy in this tab reacts. After the extension is reloaded, an already-open tab keeps
+  // the old copy (it still types fine, with default settings) until the page is refreshed; if a new
+  // copy is added, the old one steps aside so the text isn't typed twice.
+  const myGen = (window.__fbaTyperGen || 0) + 1;
+  window.__fbaTyperGen = myGen;
+  const alive = () => window.__fbaTyperGen === myGen;
   window.__fbaTyper = { alive: () => { try { return !!chrome.runtime.id; } catch (_) { return false; } } };
+  // remove the button/badge of a copy from before an extension reload
+  document.querySelectorAll('#fba-type-btn, #fba-type-badge').forEach((e) => e.remove());
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -134,6 +142,7 @@
   let shiftPaste = false;
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && running) { running.stop = true; return; }
+    if (!alive()) return;
     // you typing while it types: stop it (our own events are not "trusted")
     if (running && e.isTrusted && e.key.length === 1) running.stop = true;
     shiftPaste = (e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'v' || e.key === 'V');
@@ -141,7 +150,7 @@
 
   // Ctrl+Shift+V fires a paste event carrying the clipboard text (no clipboard permission needed)
   document.addEventListener('paste', async (e) => {
-    if (!shiftPaste) return;
+    if (!shiftPaste || !alive()) return;
     shiftPaste = false;
     const el = e.target.closest ? (e.target.isContentEditable ? (e.target.closest('[contenteditable="true"]') || e.target) : e.target) : null;
     if (!isChatBox(el)) return;
@@ -188,7 +197,7 @@
     btn.style.display = '';
     placeButton();
   }
-  document.addEventListener('focusin', (e) => { if (isChatBox(e.target)) showButton(e.target); }, true);
+  document.addEventListener('focusin', (e) => { if (alive() && isChatBox(e.target)) showButton(e.target); }, true);
   document.addEventListener('focusout', () => setTimeout(() => {
     const a = document.activeElement;
     if (!running && !(a && isChatBox(a))) hideButton();
