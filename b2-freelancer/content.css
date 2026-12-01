@@ -34,3 +34,7 @@
 .fba-spin { width: 16px; height: 16px; border: 2px solid #139ff0; border-right-color: transparent; border-radius: 50%; animation: fba-spin .8s linear infinite; flex: none; }
 @keyframes fba-spin { to { transform: rotate(360deg); } }
 .fba-filled { outline: 2px solid #27ae60 !important; transition: outline .3s; }
+
+#fba-type-btn { position: fixed; z-index: 2147483002; border: 0; border-radius: 6px; padding: 4px 10px; font: 600 12px system-ui, sans-serif; color: #fff; background: #139ff0; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+#fba-type-btn:hover { background: #0b8ad6; }
+#fba-type-badge { position: fixed; z-index: 2147483002; padding: 4px 10px; border-radius: 6px; font: 12px system-ui, sans-serif; color: #fff; background: #1f2229; box-shadow: 0 2px 6px rgba(0,0,0,.3); pointer-events: none; }

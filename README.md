@@ -83,6 +83,13 @@ To use B1 and B2 in the same Chrome again, clear the pairing code.
 
 Advanced: the relay uses plain HTTP. For HTTPS, put it behind your own domain (e.g. `caddy reverse-proxy --from bids.example.com --to 127.0.0.1:8787`) and use `https://bids.example.com/<token>` as the pairing code.
 
+## Typing your chat replies (B2)
+
+In a Freelancer chat box, copy your answer and press **Ctrl+Shift+V**, or click the small **⌨ Type** button above the box.
+B2 types the text in at a human pace, so the client sees "typing…". It pauses after punctuation and now and then makes a typo that it backspaces and corrects.
+It never presses Enter: line breaks are inserted without sending, and you send the message yourself. **Esc**, or typing yourself, stops it.
+Normal **Ctrl+V** still pastes instantly. Set the speed (words per minute) and typos on/off in the B2 popup.
+
 ## Auto bot and message alerts (B2 popup)
 
 - **Start bot / Stop bot**: the bot listens to Freelancer's **live feed**, the same real-time channel freelancer.com uses for its "VIEW NEW PROJECTS" button
