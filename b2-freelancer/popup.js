@@ -164,6 +164,6 @@ chrome.storage.sync.get({ myMinRate: 30 }).then(({ myMinRate }) => { $('myMinRat
 $('myMinRate').onchange = () => chrome.storage.sync.set({ myMinRate: Math.max(0, Number($('myMinRate').value) || 0) });
 
 // chat typing (typer.js)
-chrome.storage.sync.get({ typerWpm: 70, typerTypos: true }).then((s) => { $('typerWpm').value = s.typerWpm; $('typerTypos').checked = s.typerTypos; });
-$('typerWpm').onchange = () => chrome.storage.sync.set({ typerWpm: Math.min(200, Math.max(15, Number($('typerWpm').value) || 70)) });
+chrome.storage.sync.get({ typerWpm: 150, typerTypos: true }).then((s) => { $('typerWpm').value = s.typerWpm; $('typerTypos').checked = s.typerTypos; });
+$('typerWpm').onchange = () => chrome.storage.sync.set({ typerWpm: Math.min(400, Math.max(15, Number($('typerWpm').value) || 150)) });
 $('typerTypos').onchange = () => chrome.storage.sync.set({ typerTypos: $('typerTypos').checked });

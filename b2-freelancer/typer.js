@@ -79,8 +79,9 @@
     const job = { stop: false };
     running = job;
     el.focus();
-    const wpm = Math.max(15, Number(opts.wpm) || 70);
+    const wpm = Math.max(15, Number(opts.wpm) || 150);
     const perChar = 60000 / (wpm * 5); // ms per character on average
+    const f = Math.min(1.5, 70 / wpm);  // extra pauses (punctuation, typos, thinking) shrink as the speed goes up
     const typoRate = opts.typos ? 0.035 : 0;
     text = text.replace(/\r\n?/g, '\n');
     showBadge('Typing… (Esc to stop)');
@@ -102,20 +103,20 @@
             insertChar(el, text[i + 1 + k]);
             extra++;
           }
-          await sleep(rnd(250, 700));                          // notice the mistake
-          for (let k = 0; k <= extra; k++) { backspace(el); await sleep(rnd(60, 140)); }
-          await sleep(rnd(80, 200));
+          await sleep(rnd(250, 700) * f);                      // notice the mistake
+          for (let k = 0; k <= extra; k++) { backspace(el); await sleep(rnd(60, 140) * f); }
+          await sleep(rnd(80, 200) * f);
         }
 
         insertChar(el, ch);
         i++;
 
-        let pause = perChar * rnd(0.55, 1.6);
-        if (ch === ' ') pause *= rnd(1, 1.6);
-        if (/[,;:]/.test(ch)) pause += rnd(150, 400);
-        if (/[.!?]/.test(ch)) pause += rnd(300, 800);
-        if (ch === '\n') pause += rnd(400, 1100);
-        if (ch === ' ' && Math.random() < 0.03) pause += rnd(600, 1600); // a short "thinking" pause
+        let pause = perChar * rnd(0.5, 1.4);
+        if (ch === ' ') pause *= rnd(1, 1.4);
+        if (/[,;:]/.test(ch)) pause += rnd(150, 400) * f;
+        if (/[.!?]/.test(ch)) pause += rnd(300, 800) * f;
+        if (ch === '\n') pause += rnd(400, 1100) * f;
+        if (ch === ' ' && Math.random() < 0.02) pause += rnd(600, 1600) * f; // a short "thinking" pause
         await sleep(pause);
       }
       return true;
@@ -126,7 +127,7 @@
   }
 
   async function settings() {
-    try { return await chrome.storage.sync.get({ typerWpm: 70, typerTypos: true }); } catch (_) { return { typerWpm: 70, typerTypos: true }; }
+    try { return await chrome.storage.sync.get({ typerWpm: 150, typerTypos: true }); } catch (_) { return { typerWpm: 150, typerTypos: true }; }
   }
 
   // ---------- triggers ----------

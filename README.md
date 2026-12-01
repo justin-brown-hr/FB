@@ -88,7 +88,7 @@ Advanced: the relay uses plain HTTP. For HTTPS, put it behind your own domain (e
 In a Freelancer chat box, copy your answer and press **Ctrl+Shift+V**, or click the small **⌨ Type** button above the box.
 B2 types the text in at a human pace, so the client sees "typing…". It pauses after punctuation and now and then makes a typo that it backspaces and corrects.
 It never presses Enter: line breaks are inserted without sending, and you send the message yourself. **Esc**, or typing yourself, stops it.
-Normal **Ctrl+V** still pastes instantly. Set the speed (words per minute) and typos on/off in the B2 popup.
+Normal **Ctrl+V** still pastes instantly. Set the speed (words per minute, default 150, up to 400) and typos on/off in the B2 popup.
 
 ## Auto bot and message alerts (B2 popup)
 
