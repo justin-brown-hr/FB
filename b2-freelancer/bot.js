@@ -44,11 +44,11 @@ async function pruneLog() {
 async function setStatus(part, text) { await setLocal({ ['status_' + part]: text }); }
 
 // ---------------- worker tab ----------------
-const bidTabs = new Set(); // tabs the bot opened for bidding (never used for API calls)
+const bidTabs = new Set(); // the bot's bid tab (never used for API calls)
 
 async function workerTab() {
-  const { workerTabId } = await local('workerTabId');
-  const ok = (t) => t && !bidTabs.has(t.id) && /^https:\/\/www\.freelancer\./.test(t.url || t.pendingUrl || '');
+  const { workerTabId, bidTabId } = await local(['workerTabId', 'bidTabId']);
+  const ok = (t) => t && !bidTabs.has(t.id) && t.id !== bidTabId && /^https:\/\/www\.freelancer\./.test(t.url || t.pendingUrl || '');
   if (workerTabId) {
     try { const t = await chrome.tabs.get(workerTabId); if (ok(t)) return t; } catch (_) {}
   }
@@ -243,32 +243,67 @@ async function findProjects(cfg) {
 }
 
 // ---------------- bot: bid on one project ----------------
+// One bid tab, reused for every project (it is never closed by the bot).
+// Separate from the search tab, whose live feed must stay connected.
+async function openInBidTab(url) {
+  const { bidTabId } = await local('bidTabId');
+  let tab = null;
+  if (bidTabId) { try { tab = await chrome.tabs.get(bidTabId); } catch (_) { tab = null; } }
+  if (tab) {
+    bidTabs.add(tab.id);
+    // a half-finished bid form could ask "Leave site?" and block the move: switch that off first
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, world: 'MAIN',
+      func: () => { window.onbeforeunload = null; window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true); }
+    }).catch(() => {});
+    if (await navigate(tab.id, url)) return tab;
+    await log('The bid tab did not move to the next project; opening a new bid tab');
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+  tab = await chrome.tabs.create({ url, active: false });
+  bidTabs.add(tab.id);
+  await setLocal({ bidTabId: tab.id });
+  await tabLoaded(tab.id);
+  return tab;
+}
+
+// go to url in tabId and wait until the new page has loaded (false if it doesn't start within 15 s)
+function navigate(tabId, url) {
+  return new Promise((resolve) => {
+    let started = false;
+    const done = (ok) => { chrome.tabs.onUpdated.removeListener(l); clearTimeout(t1); clearTimeout(t2); resolve(ok); };
+    const l = (id, info) => {
+      if (id !== tabId) return;
+      if (info.status === 'loading') started = true;
+      if (started && info.status === 'complete') done(true);
+    };
+    const t1 = setTimeout(() => { if (!started) done(false); }, 15000);
+    const t2 = setTimeout(() => done(started), 60000);
+    chrome.tabs.onUpdated.addListener(l);
+    chrome.tabs.update(tabId, { url }).catch(() => done(false));
+  });
+}
+
 async function bidOn(p, cfg) {
   await log(`Bidding: ${p.title} (${p.hourly ? 'hourly' : 'fixed'} up to $${p.usd}${p.country ? ', ' + p.country : ''})`);
-  const t = await chrome.tabs.create({ url: p.url, active: false });
-  bidTabs.add(t.id);
+  const t = await openInBidTab(p.url);
   let r = null;
-  try {
-    const skip = cfg.skipCountries.split(',').map((c) => c.trim()).filter(Boolean);
-    // Freelancer can reload / redirect the page while it loads, which cuts the connection: retry then.
-    for (let attempt = 1; attempt <= 3 && !r; attempt++) {
-      await wait(800);
-      await tabLoaded(t.id);
-      await tabReady(t.id);
-      try {
-        r = await chrome.tabs.sendMessage(t.id, {
-          type: 'FBA_AUTO_BID',
-          opts: { pauseMin: cfg.pauseMin, pauseMax: cfg.pauseMax, skipCountries: skip, hourly: !!p.hourly, budgetText: p.budget || '' }
-        });
-      } catch (e) {
-        if (!/message channel closed|Receiving end does not exist|port closed/i.test(e.message) || attempt === 3) throw e;
-        await log(`Page reloaded during the bid, retrying (${attempt}/2)…`);
-        await wait(2000);
-      }
+  const skip = cfg.skipCountries.split(',').map((c) => c.trim()).filter(Boolean);
+  // Freelancer can reload / redirect the page while it loads, which cuts the connection: retry then.
+  for (let attempt = 1; attempt <= 3 && !r; attempt++) {
+    await wait(800);
+    await tabLoaded(t.id);
+    await tabReady(t.id);
+    try {
+      r = await chrome.tabs.sendMessage(t.id, {
+        type: 'FBA_AUTO_BID',
+        opts: { pauseMin: cfg.pauseMin, pauseMax: cfg.pauseMax, skipCountries: skip, hourly: !!p.hourly, budgetText: p.budget || '' }
+      });
+    } catch (e) {
+      if (!/message channel closed|Receiving end does not exist|port closed/i.test(e.message) || attempt === 3) throw e;
+      await log(`Page reloaded during the bid, retrying (${attempt}/2)…`);
+      await wait(2000);
     }
-  } finally {
-    bidTabs.delete(t.id);
-    closeTab(t.id);
   }
   if (r?.skipped) { await log(`Skipped: ${p.title} — ${r.reason}`); return; }
   const line = r?.ok
@@ -276,11 +311,6 @@ async function bidOn(p, cfg) {
     : `❌ Bid failed: ${p.title}\n${(r && r.reason) || 'no answer from the page'}\n${p.url}`;
   await tgSend(line);
   await log(line.split('\n').slice(0, 2).join(' — '));
-}
-
-// close the bid tab once the bid is done (success or failure)
-function closeTab(id) {
-  chrome.tabs.remove(id).catch(() => {});
 }
 
 // ---------------- jobs ----------------
