@@ -306,9 +306,12 @@ async function bidOn(p, cfg) {
     }
   }
   if (r?.skipped) { await log(`Skipped: ${p.title} — ${r.reason}`); return; }
+  // ✅ placed · 🚫 the project can't take a bid (already bid, closed, not allowed) · ❌ a real failure
   const line = r?.ok
     ? `✅ Bid placed${r.sealed ? ' (sealed)' : ''}: ${p.title}\n${[r.profile, r.amount != null ? '$' + r.amount + (r.hourly ? '/h' : '') : '', r.days != null ? r.days + ' days' : ''].filter(Boolean).join(' · ')}\n${p.url}`
-    : `❌ Bid failed: ${p.title}\n${(r && r.reason) || 'no answer from the page'}\n${p.url}`;
+    : r?.noForm
+      ? `🚫 Can't bid: ${p.title}\n${r.reason}\n${p.url}`
+      : `❌ Bid failed: ${p.title}\n${(r && r.reason) || 'no answer from the page'}\n${p.url}`;
   await tgSend(line);
   await log(line.split('\n').slice(0, 2).join(' — '));
 }

@@ -555,7 +555,7 @@
     if (!panel) buildPanel();
 
     const ta = await waitFor(findBidTextarea, 25000);
-    if (!ta) return { ok: false, reason: 'No bid form (already bid, project closed, or not allowed).' };
+    if (!ta) return { ok: false, noForm: true, reason: 'No bid form (already bid, project closed, or not allowed).' };
     const badCountry = clientCountryOnPage(opts.skipCountries || []);
     if (badCountry) return { ok: false, skipped: true, reason: 'Client is from ' + badCountry };
 
