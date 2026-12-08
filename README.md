@@ -95,6 +95,7 @@ Normal **Ctrl+V** still pastes instantly. Set the speed (words per minute, defau
 - **Start bot / Stop bot**: the bot listens to Freelancer's **live feed**, the same real-time channel freelancer.com uses for its "VIEW NEW PROJECTS" button
   (`wss://notifications.freelancer.com`, logged in with your session and subscribed to your skills). New projects arrive the moment they're posted. There's no timer and no repeated list requests.
   The skills come from the **Search page** in *Bot settings* (`…/search/projects?projectSkills=3,9,…`), or from your profile if the URL has none. That page stays open in a tab, so keep it open.
+  Bids are placed in a second tab, the **bid tab**, which the bot reuses: after each bid it moves to the next project instead of opening a new tab.
   It keeps projects posted after Start that match the filters:
   - fixed budget over $260, or hourly rate over $16 (other currencies are converted to USD);
   - client not from India, Pakistan, Bangladesh or Indonesia (checked through Freelancer's user data, and again on the project page).
