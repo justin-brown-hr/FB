@@ -138,6 +138,7 @@ async function getBidTab(settings, status) {
 
 async function generate(projectText, status) {
   if (!projectText || !projectText.trim()) throw new Error('No project details received.');
+  if (!(await hasOpenWindow())) throw new Error('Chrome with B1 has no open window. Open Chrome on that computer.');
   const settings = await getSettings();
 
   const tab = await getBidTab(settings, status);
@@ -234,6 +235,12 @@ async function relayFetch(settings, path, opts = {}) {
   });
 }
 
+// Chrome may keep running in the background with no window open: then B1 takes no jobs
+// (opening the Claude tab would make Chrome open a new window by itself).
+async function hasOpenWindow() {
+  try { return (await chrome.windows.getAll({ windowTypes: ['normal'] })).length > 0; } catch (_) { return true; }
+}
+
 async function relayLoop() {
   if (relayLoopRunning) return;
   relayLoopRunning = true;
@@ -241,6 +248,7 @@ async function relayLoop() {
     while (true) {
       const settings = await getSettings();
       if (!settings.relayUrl || !settings.relayToken) break;
+      if (!(await hasOpenWindow())) break; // restarted by the alarm once a window is open again
       let res;
       try {
         res = await relayFetch(settings, '/api/next');

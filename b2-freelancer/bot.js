@@ -350,7 +350,7 @@ async function work() {
   try {
     while (true) {
       const cfg = await settings();
-      if (!cfg.botOn) break;
+      if (!cfg.botOn || !(await hasOpenWindow())) break;
       const { p, left } = await stackPop();
       if (!p) break;
       await setStatus('stack', `${left} waiting`);
@@ -533,7 +533,7 @@ async function countryOfUser(userId) {
 
 async function onLiveProject(d) {
   const cfg = await settings();
-  if (!cfg.botOn || cfg.detectMode !== 'live' || !d || !d.id) return;
+  if (!cfg.botOn || cfg.detectMode !== 'live' || !d || !d.id || !(await hasOpenWindow())) return;
   liveLastProject = Date.now();
   const { botStartedAt = Date.now() } = await local('botStartedAt');
   const isNew = await locked(async () => {
@@ -583,8 +583,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'FBA_WS_MESSAGE') { poll({ messagesNow: true }); return; } // a chat event: check messages now
 });
 
+// Chrome often keeps running in the background after its last window is closed. Then the bot must
+// do nothing: opening its tabs would make Chrome open a new window by itself.
+async function hasOpenWindow() {
+  try { return (await chrome.windows.getAll({ windowTypes: ['normal'] })).length > 0; } catch (_) { return true; }
+}
+
 async function heartbeat() {
   pruneLog();
+  if (!(await hasOpenWindow())) { if (liveState !== 'off') liveStop(); return; }
   const cfg = await settings();
   if (cfg.mmsOn) poll(); // messages: backup check (live feed also triggers it on chat events)
   if (!cfg.botOn) return;
@@ -603,6 +610,11 @@ chrome.storage.onChanged.addListener(async (c, area) => {
   if (c.detectMode || c.watchUrl) { await liveStop(); heartbeat(); }
   else if (c.mmsOn && c.mmsOn.newValue) heartbeat();
 });
-chrome.runtime.onStartup.addListener(() => { updateBadge(); heartbeat(); });
+chrome.runtime.onStartup.addListener(async () => {
+  // every Chrome start: the bot is off until you press Start
+  const { botOn } = await getBot();
+  if (botOn) { await chrome.storage.sync.set({ botOn: false }); await log('Chrome started: bot is off (press Start)'); }
+  updateBadge(); heartbeat();
+});
 updateBadge();
 heartbeat();

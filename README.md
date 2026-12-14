@@ -105,6 +105,9 @@ Normal **Ctrl+V** still pastes instantly. Set the speed (words per minute, defau
 
 ## Troubleshooting
 
+- **Chrome reopened by itself after you closed it:** Chrome usually keeps running in the background after its last window closes. B1 and B2 now do nothing while no window is open, and the bot is always **off** after Chrome starts, until you press **Start**.
+  To stop Chrome running in the background at all: `chrome://settings/system` → turn off *Continue running background apps when Google Chrome is closed*.
+
 - **Nothing appears on `chrome://extensions` after Load unpacked:** Chrome was started with `--disable-extensions`. Check `chrome://version` → Command Line, then restart Chrome without that flag.
 - **The B2 status bubble shows an error:** click B2's icon, then **Check**. It tells you which part is missing: B1 off or not installed, not logged in to claude.ai, or no chat named BID.
 - **Buttons missing on a Freelancer page:** refresh the page after installing or reloading the extensions. Regional sites such as freelancer.in and freelancer.co.uk are supported.
