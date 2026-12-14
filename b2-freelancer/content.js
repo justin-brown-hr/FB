@@ -229,12 +229,6 @@
   // success = profile matched + code box found + every field filled.
   async function fillBidForm(reply) {
     const r = P.parseBidResponse(reply, { hourly: projectType().hourly });
-    // never bid below your own minimum hourly rate (B2 popup, default $30)
-    if (r.hourly && r.amount != null) {
-      let myMinRate = 30;
-      try { ({ myMinRate = 30 } = await chrome.storage.sync.get('myMinRate')); } catch (_) {}
-      if (Number(myMinRate) > 0 && r.amount < Number(myMinRate)) { r.raisedFrom = r.amount; r.amount = Number(myMinRate); }
-    }
     const filled = [], problems = [];
 
     if (!r.bid) problems.push('no code box');
@@ -246,7 +240,7 @@
     }
     if (r.amount != null) {
       const inp = findAmountInput();
-      if (inp) { fillInput(inp, r.amount); filled.push([r.hourly ? 'Hourly rate' : 'Bid amount', '$' + r.amount + (r.hourly ? '/h' : '') + (r.raisedFrom != null ? ' (raised from $' + r.raisedFrom + ')' : '')]); } else problems.push('Bid Amount field not found on the page.');
+      if (inp) { fillInput(inp, r.amount); filled.push([r.hourly ? 'Hourly rate' : 'Bid amount', '$' + r.amount + (r.hourly ? '/h' : '')]); } else problems.push('Bid Amount field not found on the page.');
     } else problems.push(r.rateMissing ? 'Hourly project, but the reply gives a fixed price (no hourly rate).' : 'No price in the Profile line.');
     if (r.days != null) {
       const inp = findPeriodInput();
@@ -420,7 +414,7 @@
     if (r.success) {
       // green: profile · budget · timeline (+ a note if a form field could not be set)
       const p = r.parsed;
-      const parts = [p.profile.option, p.amount != null ? '$' + p.amount + (p.hourly ? '/h' : '') + (p.raisedFrom != null ? ' (your minimum; AI said $' + p.raisedFrom + ')' : '') : null, p.days != null ? p.days + (p.days === 1 ? ' day' : ' days') : null].filter(Boolean);
+      const parts = [p.profile.option, p.amount != null ? '$' + p.amount + (p.hourly ? '/h' : '') : null, p.days != null ? p.days + (p.days === 1 ? ' day' : ' days') : null].filter(Boolean);
       setBidReady(true);
       showAlert({
         kind: 'ok',
