@@ -99,7 +99,7 @@ Normal **Ctrl+V** still pastes instantly. Set the speed (words per minute, defau
   For each project it opens the page, runs **Write bid**, and if that succeeds clicks **Bid**: it ticks SEALED when the project has it, otherwise it just places the bid.
   Each step waits a random 2–5 s (set this in *Bot settings*). Every result goes to Telegram: `✅ Bid placed …`, `🚫 Can't bid …` (no bid form: already bid, project closed, or not allowed) or `❌ Bid failed … reason`.
   The toolbar icon shows **ON** while the bot runs.
-- **Message alerts (MMS)**: new messages in your chats go to Telegram with the project title, the client's username and the message.
+- **Message alerts (MMS)**: new messages in your chats go to Telegram with the project title, the client's username and the message. The message itself is in `code` style, so one tap copies it.
   Messages from usernames containing "recruiter" are ignored. MMS needs the Telegram bot token and chat ID to be set.
 - **Bot log**: what the bot did and any errors over the last hour (older entries are removed automatically). Use **Copy log** to send it for troubleshooting.
 

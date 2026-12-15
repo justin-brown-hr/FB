@@ -194,8 +194,11 @@ async function checkMessages() {
     if (!title && ctx.type === 'project' && ctx.id) {
       try { const pr = await api(`/api/projects/0.1/projects/?projects[]=${ctx.id}`); title = ((pr.result.projects || [])[0] || {}).title || ''; } catch (_) {}
     }
-    const text = `💬 New message\nProject: ${title || '(no project)'}\nClient: ${name || msg.from_user}\n\n${msg.message || '(attachment)'}`;
-    const sent = await tgSend(text);
+    // only the message itself is in code format, so it can be copied with one tap
+    const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const body = String(msg.message || '(attachment)').slice(0, 3500);
+    const head = `💬 New message\nProject: ${title || '(no project)'}\nClient: ${name || msg.from_user}`;
+    const sent = await tgSend(`${esc(head)}\n\n<code>${esc(body)}</code>`, { html: true, plain: `${head}\n\n${body}` });
     await log(`MMS: message from ${name || msg.from_user}${sent.ok ? ' → Telegram' : ' (Telegram failed: ' + sent.error + ')'}`);
   }
   await setStatus('mms', `checked ${threads.length} chats at ${new Date().toLocaleTimeString()}`);

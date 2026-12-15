@@ -140,15 +140,18 @@ chrome.runtime.onConnect.addListener(async (pagePort) => {
 });
 
 // ---------------- Telegram ----------------
-async function tgSend(text) {
+// opts.html: text uses Telegram HTML (e.g. <code>…</code>); if Telegram rejects it, opts.plain is sent instead
+async function tgSend(text, opts = {}) {
   const { tgToken, tgChatId } = await chrome.storage.sync.get({ tgToken: '', tgChatId: '' });
   if (!tgToken || !tgChatId) return { ok: false, error: 'Telegram is not set up (bot token / chat ID in the B2 popup).' };
+  const send = async (body) => (await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: tgChatId, disable_web_page_preview: true, ...body })
+  })).json();
   try {
-    const r = await (await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: tgChatId, text: text.slice(0, 4000), disable_web_page_preview: true })
-    })).json();
+    let r = opts.html ? await send({ text, parse_mode: 'HTML' }) : await send({ text: text.slice(0, 4000) });
+    if (!r.ok && opts.html && opts.plain) r = await send({ text: opts.plain.slice(0, 4000) });
     return r.ok ? { ok: true } : { ok: false, error: 'Telegram: ' + (r.description || 'error') };
   } catch (e) {
     return { ok: false, error: 'Telegram: ' + (e.message || e) };
