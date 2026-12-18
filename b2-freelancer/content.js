@@ -185,11 +185,12 @@
   }
 
   const P = window.FBAParse;
+  let currentProfiles = P.PROFILES;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const optMatches = (text, profile) => {
     const t = P.norm(text);
     return t && (t === P.norm(profile.option) || t === P.norm(profile.label) ||
-      t.startsWith(P.norm(profile.option) + ' ') || P.matchProfile(text) === profile);
+      t.startsWith(P.norm(profile.option) + ' ') || P.matchProfile(text, currentProfiles) === profile);
   };
 
   async function selectProfile(profile) {
@@ -228,7 +229,10 @@
   // Fill the whole bid form from Claude's full reply.
   // success = profile matched + code box found + every field filled.
   async function fillBidForm(reply) {
-    const r = P.parseBidResponse(reply, { hourly: projectType().hourly });
+    // your profiles from the B2 popup ("label: profile" per line), or the defaults
+    try { const { profilesText = '' } = await chrome.storage.sync.get('profilesText'); currentProfiles = P.parseProfiles(profilesText) || P.PROFILES; }
+    catch (_) { currentProfiles = P.PROFILES; }
+    const r = P.parseBidResponse(reply, { hourly: projectType().hourly, profiles: currentProfiles });
     const filled = [], problems = [];
 
     if (!r.bid) problems.push('no code box');

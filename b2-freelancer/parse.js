@@ -19,22 +19,36 @@
   const norm = (s) => (s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9#+]+/g, ' ').trim();
   const tokens = (s) => new Set(norm(s).split(' ').filter(Boolean));
 
+  // Your own profile list from the B2 popup: one "label: profile" per line (the text after the
+  // LAST colon is the option in Freelancer's "Select a profile" dropdown). Returns null if none.
+  function parseProfiles(text) {
+    const list = [];
+    String(text || '').split(/\r?\n/).forEach((line) => {
+      const i = line.lastIndexOf(':');
+      if (i <= 0) return;
+      const label = line.slice(0, i).trim(), option = line.slice(i + 1).trim();
+      if (label && option) list.push({ label, option });
+    });
+    return list.length ? list : null;
+  }
+  const profilesToText = (list) => list.map((x) => `${x.label}: ${x.option}`).join('\n');
+
   // Best matching profile for a free-text profile string, or null.
-  function matchProfile(text) {
+  function matchProfile(text, list = PROFILES) {
     if (!text) return null;
     // ignore the word "profile" ("General profile", "Design profile")
     const t = norm(text).replace(/\bprofiles?\b/g, ' ').replace(/\s+/g, ' ').trim();
     if (!t) return null;
-    for (const p of PROFILES) {
+    for (const p of list) {
       if (t === norm(p.label) || t === norm(p.option)) return p;
     }
     // short name followed by extra words, e.g. "Design (logo + branding)" or "General - web"
-    for (const p of PROFILES) {
+    for (const p of list) {
       if (t.startsWith(norm(p.option) + ' ')) return p;
     }
     const tt = new Set(t.split(' '));
     let best = null, bestScore = 0;
-    for (const p of PROFILES) {
+    for (const p of list) {
       const pt = tokens(p.label);
       let hit = 0;
       pt.forEach((w) => { if (tt.has(w)) hit++; });
@@ -105,7 +119,7 @@
       if (meta.hours > 0) amount = Math.round((amount / meta.hours) * 100) / 100; // total for N hours -> hourly rate
       else { amount = null; rateMissing = true; }                                     // a fixed price on an hourly project
     }
-    const profile = matchProfile(meta.profileText);
+    const profile = matchProfile(meta.profileText, opts.profiles || PROFILES);
     return {
       bid: extractBid(text),            // string, or null when there is no code box
       profileText: meta.profileText,
@@ -117,7 +131,7 @@
     };
   }
 
-  const api = { parseBidResponse, matchProfile, parseDays, PROFILES, norm };
+  const api = { parseBidResponse, matchProfile, parseProfiles, profilesToText, parseDays, PROFILES, norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FBAParse = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -164,3 +164,26 @@ $('logClear').onclick = async () => { await chrome.storage.local.set({ botLog: [
 chrome.storage.sync.get({ typerWpm: 150, typerTypos: true }).then((s) => { $('typerWpm').value = s.typerWpm; $('typerTypos').checked = s.typerTypos; });
 $('typerWpm').onchange = () => chrome.storage.sync.set({ typerWpm: Math.min(400, Math.max(15, Number($('typerWpm').value) || 150)) });
 $('typerTypos').onchange = () => chrome.storage.sync.set({ typerTypos: $('typerTypos').checked });
+
+// profiles ("label: profile" per line); empty = default profiles
+const P = window.FBAParse;
+function showProfiles(text) {
+  const list = P.parseProfiles(text);
+  $('profilesText').placeholder = P.profilesToText(P.PROFILES);
+  $('profilesOut').textContent = list
+    ? `Using your ${list.length} profile${list.length === 1 ? '' : 's'}: ${list.map((x) => x.option).join(', ')}`
+    : `Using the ${P.PROFILES.length} default profiles: ${P.PROFILES.map((x) => x.option).join(', ')}`;
+}
+chrome.storage.sync.get({ profilesText: '' }).then(({ profilesText }) => { $('profilesText').value = profilesText; showProfiles(profilesText); });
+$('profilesSave').onclick = async () => {
+  const text = $('profilesText').value;
+  const bad = text.split(/\r?\n/).filter((l) => l.trim() && !(l.lastIndexOf(':') > 0 && l.slice(l.lastIndexOf(':') + 1).trim()));
+  await chrome.storage.sync.set({ profilesText: P.parseProfiles(text) ? text.trim() : '' });
+  showProfiles(text);
+  if (bad.length) $('profilesOut').textContent += `\n⚠ Ignored (no "label: profile"): ${bad.map((l) => l.trim()).join(' | ')}`;
+};
+$('profilesDefault').onclick = async () => {
+  await chrome.storage.sync.set({ profilesText: '' });
+  $('profilesText').value = '';
+  showProfiles('');
+};

@@ -21,7 +21,16 @@ Two Chrome / Edge extensions that work together:
 
   Nothing is submitted. You review the form and place the bid yourself.
 
-### Profile mapping (`b2-freelancer/parse.js`, `PROFILES`)
+### Your profiles (B2 popup → Profiles)
+
+Enter one profile per line as `label: profile`. The label is what the BID chat writes after `Profile:`; the profile is the name in Freelancer's *Select a profile* list. The text after the **last** colon counts as the profile. For example:
+```
+WordPress & Shopify Expert | WooCommerce • Elementor: WordPress
+Software Consultant | Web Platforms • SaaS • AI: General
+```
+Your list replaces the defaults. Leave the box empty, or click **Use default**, to use the default profiles below.
+
+### Default profile mapping (`b2-freelancer/parse.js`, `PROFILES`)
 
 | Profile in Claude's reply | Option in "Select a profile" |
 |---|---|
