@@ -616,6 +616,8 @@
   const wsSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify([JSON.stringify(o)])); };
   // what arrives on the feed, summed up for the bot log every 2 minutes
   let wsStats = { events: 0, types: {}, firstBatch: 0 };
+  const wsSeenKinds = new Set();
+  let wsLoginOk = false;
   setInterval(() => {
     if (!wsCfg || wsState !== 'live') return;
     toExtension({ type: 'FBA_WS_STATS', stats: wsStats });
@@ -635,6 +637,7 @@
     const session = Math.random().toString(36).slice(2, 10);
     const server = String(Math.floor(Math.random() * 999)).padStart(3, '0');
     ws = new WebSocket(`wss://notifications.freelancer.com/${server}/${session}/websocket`);
+    wsLoginOk = false;
     wsSetState('connecting');
     ws.onmessage = (ev) => {
       if (!extAlive()) { orphaned(); return; } // extension was reloaded: this copy closes its connection
@@ -651,16 +654,33 @@
       if (raw[0] !== 'a') return;           // 'h' = heartbeat
       let list; try { list = JSON.parse(raw.slice(1)); } catch (_) { return; }
       for (const item of list) {
-        let m; try { m = JSON.parse(item); } catch (_) { continue; }
-        const kind = (m.channel || '?') + (m.body && m.body.type ? ':' + m.body.type : '');
+        let m; try { m = typeof item === 'string' ? JSON.parse(item) : item; } catch (_) { continue; }
+        if (!m || typeof m !== 'object') continue;
+        // Freelancer may send the body (and its data) as JSON text instead of an object: unpack it
+        const unpack = (v) => { if (typeof v === 'string') { try { const x = JSON.parse(v); return x && typeof x === 'object' ? x : v; } catch (_) { return v; } } return v; };
+        let body = unpack(m.body);
+        if (body && typeof body === 'object') { body = { ...body }; body.data = unpack(body.data); if (body.body !== undefined) body.body = unpack(body.body); }
+        const type = String((body && typeof body === 'object' && (body.type || (body.body && body.body.type))) || '');
+        const kind = (m.channel || '?') + (type ? ':' + type : '');
         wsStats.events++; wsStats.types[kind] = (wsStats.types[kind] || 0) + 1;
-        if (m.channel === 'subscribe' && m.body && m.body.body === 'OK') { wsNote('login confirmed by Freelancer'); wsSubscribe(); continue; }
-        if (m.channel === 'subscribe') wsNote('login answer from Freelancer: ' + JSON.stringify(m.body).slice(0, 120));
-        if (m.channel !== 'user' || !m.body) continue;
-        const type = String(m.body.type || '');
-        if (type === 'projectSearchActive' && m.body.data && m.body.data.id) {
+        // one example of each new kind of message, so a format change on Freelancer's side shows in the log
+        if (!wsSeenKinds.has(kind) && wsSeenKinds.size < 12) {
+          wsSeenKinds.add(kind);
+          if (!/^subscribe/.test(kind)) wsNote(`first "${kind}" message: ${JSON.stringify(m).slice(0, 220)}`);
+        }
+
+        if (m.channel === 'subscribe') {
+          const ok = body === 'OK' || (body && (body.body === 'OK' || body.status === 'OK' || body.result === 'OK'));
+          if (ok) { if (!wsLoginOk) { wsLoginOk = true; wsNote('login confirmed by Freelancer'); wsSubscribe(); } }
+          else wsNote('login answer from Freelancer: ' + JSON.stringify(m.body).slice(0, 120));
+          continue;
+        }
+        if (m.channel !== 'user' || !body || typeof body !== 'object') continue;
+        // the project can sit in body.data, or one level deeper
+        const data = (body.data && body.data.id ? body.data : null) || (body.body && body.body.data && body.body.data.id ? body.body.data : null);
+        if (/^projectSearchActive$/i.test(type) && data) {
           if (Date.now() - wsSubscribedAt < 3000) { wsStats.firstBatch++; continue; } // first batch right after subscribing = not new
-          toExtension({ type: 'FBA_WS_PROJECT', data: m.body.data });
+          toExtension({ type: 'FBA_WS_PROJECT', data });
         } else if (/message|thread|chat/i.test(type)) {
           toExtension({ type: 'FBA_WS_MESSAGE', kind: type });
         }
