@@ -28,18 +28,29 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOG_KEEP_MS = 60 * 60 * 1000;
 const freshLog = (list) => (list || []).filter((e) => e && typeof e === 'object' && Date.now() - e.t < LOG_KEEP_MS);
 
-async function log(line) {
-  const { botLog = [] } = await local('botLog');
+// Log writes run one after another: two lines written at the same moment used to overwrite each other.
+let logChain = Promise.resolve();
+function log(line) {
   const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const list = freshLog(botLog);
-  list.push({ t: Date.now(), s: `${t}  ${line}` });
-  await setLocal({ botLog: list.slice(-500) });
+  const entry = { t: Date.now(), s: `${t}  ${line}` };
+  const run = logChain.then(async () => {
+    const { botLog = [] } = await local('botLog');
+    const list = freshLog(botLog);
+    list.push(entry);
+    await setLocal({ botLog: list.slice(-500) });
+  });
+  logChain = run.catch(() => {});
+  return run;
 }
 
-async function pruneLog() {
-  const { botLog = [] } = await local('botLog');
-  const list = freshLog(botLog);
-  if (list.length !== botLog.length) await setLocal({ botLog: list });
+function pruneLog() {
+  const run = logChain.then(async () => {
+    const { botLog = [] } = await local('botLog');
+    const list = freshLog(botLog);
+    if (list.length !== botLog.length) await setLocal({ botLog: list });
+  });
+  logChain = run.catch(() => {});
+  return run;
 }
 async function setStatus(part, text) { await setLocal({ ['status_' + part]: text }); }
 
@@ -536,7 +547,9 @@ async function countryOfUser(userId) {
 
 async function onLiveProject(d) {
   const cfg = await settings();
-  if (!cfg.botOn || cfg.detectMode !== 'live' || !d || !d.id || !(await hasOpenWindow())) return;
+  if (!cfg.botOn || cfg.detectMode !== 'live' || !d || !d.id) return;
+  const name = d.title || ('Project ' + d.id);
+  if (!(await hasOpenWindow())) { await log(`Ignored: ${name} — no Chrome window open`); return; }
   liveLastProject = Date.now();
   const { botStartedAt = Date.now() } = await local('botStartedAt');
   const isNew = await locked(async () => {
@@ -545,9 +558,13 @@ async function onLiveProject(d) {
     await setLocal({ botSeen: [...botSeen, d.id].slice(-3000) });
     return true;
   });
-  if (!isNew) return;
+  if (!isNew) return; // the feed sometimes repeats a project
+  await log(`Feed: new project "${name}"`);
   await liveStatus();
-  if (d.time_submitted && d.time_submitted * 1000 < botStartedAt - 60000) return; // posted before Start
+  if (d.time_submitted && d.time_submitted * 1000 < botStartedAt - 60000) { // posted before Start
+    await log(`Ignored: ${name} — posted ${new Date(d.time_submitted * 1000).toLocaleTimeString()}, before Start`);
+    return;
+  }
 
   const title = d.title || ('Project ' + d.id);
   const hourly = d.projIsHourly === true || d.projIsHourly === 1 || d.projIsHourly === '1' || /hour/i.test(String(d.type || ''));
@@ -577,6 +594,13 @@ async function onLiveProject(d) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'FBA_WS_PROJECT') { onLiveProject(msg.data); return; }
+  if (msg?.type === 'FBA_WS_NOTE') { log('Live feed: ' + msg.text); return; }
+  if (msg?.type === 'FBA_WS_STATS') {
+    const st = msg.stats || {};
+    const types = Object.entries(st.types || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(', ');
+    log(`Live feed, last 2 min: ${st.events || 0} messages${types ? ' (' + types + ')' : ''}${st.firstBatch ? `, ${st.firstBatch} ignored right after connecting` : ''}`);
+    return;
+  }
   if (msg?.type === 'FBA_WS_STATE_CHANGED') {
     liveState = msg.state;
     liveStatus();

@@ -614,6 +614,15 @@
   }
   const wsSetState = (st) => { wsState = st; toExtension({ type: 'FBA_WS_STATE_CHANGED', state: st }); };
   const wsSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify([JSON.stringify(o)])); };
+  // what arrives on the feed, summed up for the bot log every 2 minutes
+  let wsStats = { events: 0, types: {}, firstBatch: 0 };
+  setInterval(() => {
+    if (!wsCfg || wsState !== 'live') return;
+    toExtension({ type: 'FBA_WS_STATS', stats: wsStats });
+    wsStats = { events: 0, types: {}, firstBatch: 0 };
+  }, 120000);
+  const wsNote = (text) => toExtension({ type: 'FBA_WS_NOTE', text });
+
   const wsSubscribe = () => {
     clearTimeout(wsAuthTimer);
     wsSend({ channel: 'channels', body: { channels: wsCfg.jobIds } });
@@ -633,18 +642,24 @@
       if (raw === 'o') {                    // SockJS open -> log in with this account
         wsSend({ channel: 'auth', body: { hash2: wsCfg.hash2, user_id: wsCfg.userId } });
         wsSetState('authenticating');
-        wsAuthTimer = setTimeout(wsSubscribe, 30000); // no OK in time: subscribe anyway
+        wsAuthTimer = setTimeout(() => {      // no OK in time: subscribe anyway
+          wsNote('Freelancer did not confirm the login in 30 s — subscribing anyway (if no projects arrive: log out and back in on freelancer.com)');
+          wsSubscribe();
+        }, 30000);
         return;
       }
       if (raw[0] !== 'a') return;           // 'h' = heartbeat
       let list; try { list = JSON.parse(raw.slice(1)); } catch (_) { return; }
       for (const item of list) {
         let m; try { m = JSON.parse(item); } catch (_) { continue; }
-        if (m.channel === 'subscribe' && m.body && m.body.body === 'OK') { wsSubscribe(); continue; }
+        const kind = (m.channel || '?') + (m.body && m.body.type ? ':' + m.body.type : '');
+        wsStats.events++; wsStats.types[kind] = (wsStats.types[kind] || 0) + 1;
+        if (m.channel === 'subscribe' && m.body && m.body.body === 'OK') { wsNote('login confirmed by Freelancer'); wsSubscribe(); continue; }
+        if (m.channel === 'subscribe') wsNote('login answer from Freelancer: ' + JSON.stringify(m.body).slice(0, 120));
         if (m.channel !== 'user' || !m.body) continue;
         const type = String(m.body.type || '');
         if (type === 'projectSearchActive' && m.body.data && m.body.data.id) {
-          if (Date.now() - wsSubscribedAt < 3000) continue; // first batch right after subscribing = not new
+          if (Date.now() - wsSubscribedAt < 3000) { wsStats.firstBatch++; continue; } // first batch right after subscribing = not new
           toExtension({ type: 'FBA_WS_PROJECT', data: m.body.data });
         } else if (/message|thread|chat/i.test(type)) {
           toExtension({ type: 'FBA_WS_MESSAGE', kind: type });
