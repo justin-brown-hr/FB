@@ -561,6 +561,8 @@
     const w = await writeBid();
     if (!w.ok) return { ok: false, reason: w.error };
     const r = w.result;
+    // no code box = the BID chat decided not to write a bid for this project ("Skip …")
+    if (!r.success && !r.parsed.bid) return { ok: false, aiSkip: true, reason: oneLine(w.reply).slice(0, 300) || 'no bid in the reply' };
     if (!r.success) return { ok: false, reason: r.parsed.rateMissing ? r.problems.join(' · ') : (oneLine(w.reply).slice(0, 300) || r.problems.join(' · ')) };
 
     await pause();
