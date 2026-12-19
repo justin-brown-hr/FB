@@ -612,7 +612,12 @@
     if (!extAlive()) { orphaned(); return; }
     try { chrome.runtime.sendMessage(msg).catch(() => {}); } catch (_) { orphaned(); }
   }
-  const wsSetState = (st) => { wsState = st; toExtension({ type: 'FBA_WS_STATE_CHANGED', state: st }); };
+  let wsRetry = null, wsOpenedAt = 0, wsEverLive = false;
+  const wsSetState = (st) => {
+    wsState = st;
+    toExtension({ type: 'FBA_WS_STATE_CHANGED', state: st, first: st === 'live' ? !wsEverLive : undefined });
+    if (st === 'live') wsEverLive = true;
+  };
   const wsSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify([JSON.stringify(o)])); };
   // what arrives on the feed, summed up for the bot log every 2 minutes
   let wsStats = { events: 0, types: {}, firstBatch: 0 };
@@ -636,7 +641,9 @@
     if (!wsCfg) return;
     const session = Math.random().toString(36).slice(2, 10);
     const server = String(Math.floor(Math.random() * 999)).padStart(3, '0');
+    clearTimeout(wsRetry); wsRetry = null;
     ws = new WebSocket(`wss://notifications.freelancer.com/${server}/${session}/websocket`);
+    wsOpenedAt = Date.now();
     wsLoginOk = false;
     wsSetState('connecting');
     ws.onmessage = (ev) => {
@@ -671,7 +678,7 @@
 
         if (m.channel === 'subscribe') {
           const ok = body === 'OK' || (body && (body.body === 'OK' || body.status === 'OK' || body.result === 'OK'));
-          if (ok) { if (!wsLoginOk) { wsLoginOk = true; wsNote('login confirmed by Freelancer'); wsSubscribe(); } }
+          if (ok) { if (!wsLoginOk) { wsLoginOk = true; if (!wsEverLive) wsNote('login confirmed by Freelancer'); wsSubscribe(); } }
           else wsNote('login answer from Freelancer: ' + JSON.stringify(m.body).slice(0, 120));
           continue;
         }
@@ -688,13 +695,16 @@
         }
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       clearTimeout(wsAuthTimer);
       ws = null;
       if (!extAlive()) { orphaned(); return; }
       if (!wsCfg) { wsSetState('off'); return; }
+      const secs = Math.round((Date.now() - wsOpenedAt) / 1000);
+      wsNote(`Freelancer closed the connection after ${secs >= 120 ? Math.round(secs / 60) + ' min' : secs + ' s'} (code ${ev && ev.code}${ev && ev.reason ? ', ' + ev.reason : ''}) — reconnecting in 5 s`);
       wsSetState('reconnecting');
-      setTimeout(wsConnect, 5000);
+      clearTimeout(wsRetry);
+      wsRetry = setTimeout(wsConnect, 5000);
     };
   }
 
@@ -702,7 +712,9 @@
     if (msg?.type === 'FBA_WS_STATE') { sendResponse({ state: wsState }); return; }
     if (msg?.type === 'FBA_WS_START') {
       wsCfg = { hash2: msg.hash2, userId: msg.userId, jobIds: msg.jobIds || [] };
-      if (ws) { try { ws.close(); } catch (_) {} } else wsConnect();
+      wsEverLive = false;
+      if (ws) { try { ws.close(); } catch (_) {} }   // onclose reconnects with the new settings
+      else { clearTimeout(wsRetry); wsConnect(); }
       sendResponse({ ok: true });
       return;
     }

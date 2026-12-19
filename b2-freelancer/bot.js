@@ -516,7 +516,8 @@ async function liveMode(cfg) {
     const t = await watchTab(cfg);
     await tabReady(t.id);
     const st = await chrome.tabs.sendMessage(t.id, { type: 'FBA_WS_STATE' }).catch(() => null);
-    if (st && (st.state === 'live' || st.state === 'connecting' || st.state === 'authenticating')) return;
+    // a feed that is (re)connecting by itself is left alone: starting it again made a second connection
+    if (st && /^(live|connecting|authenticating|reconnecting)$/.test(st.state)) return;
     const auth = await freelancerAuth();
     const jobIds = await jobIdsFor(cfg);
     await chrome.tabs.sendMessage(t.id, { type: 'FBA_WS_START', ...auth, jobIds });
@@ -604,7 +605,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'FBA_WS_STATE_CHANGED') {
     liveState = msg.state;
     liveStatus();
-    if (msg.state === 'live') log('Live feed: connected, waiting for new projects');
+    if (msg.state === 'live') log(msg.first === false ? 'Live feed: reconnected' : 'Live feed: connected, waiting for new projects');
     return;
   }
   if (msg?.type === 'FBA_WS_MESSAGE') { poll({ messagesNow: true }); return; } // a chat event: check messages now
