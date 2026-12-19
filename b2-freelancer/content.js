@@ -680,13 +680,13 @@
         // the project can sit in body.data, or one level deeper
         const data = (body.data && body.data.id ? body.data : null) || (body.body && body.body.data && body.body.data.id ? body.body.data : null);
         // a newly posted project: "project" (before: "projectSearchActive").
-        // "failingProject" = an OLDER project Freelancer re-announces because it has few bids: never bid on it.
-        if (/^failingProject$/i.test(type)) { wsStats.oldProjects++; continue; }
-        if (/^(projectSearchActive|project|newProject)$/i.test(type) && data && (data.title || data.name)) {
+        // project messages: "project", "failingProject" (before: "projectSearchActive").
+        // Whether one is new is decided by its posting time in bot.js, not by the message name.
+        if (/^(projectSearchActive|project|failingProject|newProject)$/i.test(type) && data && (data.title || data.name)) {
           if (!data.title && data.name) data.title = data.name;
           if (Date.now() - wsSubscribedAt < 3000) continue; // first batch right after subscribing = not new
           wsStats.projects++;
-          toExtension({ type: 'FBA_WS_PROJECT', data });
+          toExtension({ type: 'FBA_WS_PROJECT', data, kind: type });
         } else if (/^(private|message|thread|chat)/i.test(type)) {
           toExtension({ type: 'FBA_WS_MESSAGE', kind: type }); // a chat message: message alert right away
         }

@@ -548,7 +548,7 @@ async function countryOfUser(userId) {
   } catch (_) { return ''; }
 }
 
-async function onLiveProject(d) {
+async function onLiveProject(d, kind = 'project') {
   const cfg = await settings();
   if (!cfg.botOn || cfg.detectMode !== 'live' || !d || !d.id) return;
   const name = d.title || ('Project ' + d.id);
@@ -562,14 +562,26 @@ async function onLiveProject(d) {
     return true;
   });
   if (!isNew) return; // the feed sometimes repeats a project
-  await log(`Feed: new project "${name}"`);
+  await log(`Feed: ${/failing/i.test(kind) ? 'project (re-announced)' : 'new project'} "${name}"`);
   await liveStatus();
-  // posted before Start? (Freelancer uses time_submitted, time or submitDate)
-  const posted = Number(d.time_submitted) || Number(d.time) || (d.submitDate ? Math.floor(Date.parse(d.submitDate) / 1000) : 0);
+  // posted before Start? (Freelancer uses time_submitted, time or submitDate; if the message has none,
+  // the project's own data is looked up — it also gives the project's web address)
+  let posted = Number(d.time_submitted) || Number(d.time) || (d.submitDate ? Math.floor(Date.parse(d.submitDate) / 1000) : 0);
+  if (!posted || !d.seo_url) {
+    try {
+      const r = await api(`/api/projects/0.1/projects/?projects[]=${d.id}&compact=true`);
+      const p = ((r.result && r.result.projects) || [])[0];
+      if (p) {
+        if (!posted) posted = Number(p.time_submitted) || 0;
+        if (!d.seo_url && p.seo_url) d.seo_url = p.seo_url;
+      }
+    } catch (_) {}
+  }
   if (posted && posted * 1000 < botStartedAt - 60000) {
     await log(`Ignored: ${name} — posted ${new Date(posted * 1000).toLocaleTimeString()}, before Start`);
     return;
   }
+  if (!posted) await log(`Note: posting time of "${name}" unknown — treated as new`);
 
   const title = d.title || ('Project ' + d.id);
   const hourly = d.projIsHourly === true || d.projIsHourly === 1 || d.projIsHourly === '1' || /hour/i.test(String(d.type || ''));
@@ -593,16 +605,16 @@ async function onLiveProject(d) {
 
   const seo = String(d.seo_url || d.id);
   const url = seo.startsWith('http') ? seo : 'https://www.freelancer.com/projects/' + seo;
-  await stackPush([{ id: d.id, title, url, hourly, usd: Math.round(max), budget: b.text + (hourly ? ' per hour' : ''), country, posted: d.time_submitted || Math.floor(Date.now() / 1000) }]);
+  await stackPush([{ id: d.id, title, url, hourly, usd: Math.round(max), budget: b.text + (hourly ? ' per hour' : ''), country, posted: posted || Math.floor(Date.now() / 1000) }]);
   work();
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.type === 'FBA_WS_PROJECT') { onLiveProject(msg.data); return; }
+  if (msg?.type === 'FBA_WS_PROJECT') { onLiveProject(msg.data, msg.kind); return; }
   if (msg?.type === 'FBA_WS_NOTE') { log('Live feed: ' + msg.text); return; }
   if (msg?.type === 'FBA_WS_STATS') {
     const st = msg.stats || {};
-    log(`Live feed, last 10 min: ${st.projects || 0} new project${st.projects === 1 ? '' : 's'}${st.oldProjects ? ` (${st.oldProjects} older re-announced project${st.oldProjects === 1 ? '' : 's'} ignored)` : ''}`);
+    log(`Live feed, last 10 min: ${st.projects || 0} project message${st.projects === 1 ? '' : 's'}`);
     return;
   }
   if (msg?.type === 'FBA_WS_PAGE_LOADED') {
