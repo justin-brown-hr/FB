@@ -678,7 +678,9 @@
         if (m.channel !== 'user' || !body || typeof body !== 'object') continue;
         // the project can sit in body.data, or one level deeper
         const data = (body.data && body.data.id ? body.data : null) || (body.body && body.body.data && body.body.data.id ? body.body.data : null);
-        if (/^projectSearchActive$/i.test(type) && data) {
+        // new-project messages: "projectSearchActive" (old name), now "project" and "failingProject"
+        if (/^(projectSearchActive|project|failingProject|newProject)$/i.test(type) && data && (data.title || data.name)) {
+          if (!data.title && data.name) data.title = data.name;
           if (Date.now() - wsSubscribedAt < 3000) { wsStats.firstBatch++; continue; } // first batch right after subscribing = not new
           toExtension({ type: 'FBA_WS_PROJECT', data });
         } else if (/message|thread|chat/i.test(type)) {
