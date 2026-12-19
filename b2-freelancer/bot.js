@@ -564,8 +564,10 @@ async function onLiveProject(d) {
   if (!isNew) return; // the feed sometimes repeats a project
   await log(`Feed: new project "${name}"`);
   await liveStatus();
-  if (d.time_submitted && d.time_submitted * 1000 < botStartedAt - 60000) { // posted before Start
-    await log(`Ignored: ${name} — posted ${new Date(d.time_submitted * 1000).toLocaleTimeString()}, before Start`);
+  // posted before Start? (Freelancer uses time_submitted, time or submitDate)
+  const posted = Number(d.time_submitted) || Number(d.time) || (d.submitDate ? Math.floor(Date.parse(d.submitDate) / 1000) : 0);
+  if (posted && posted * 1000 < botStartedAt - 60000) {
+    await log(`Ignored: ${name} — posted ${new Date(posted * 1000).toLocaleTimeString()}, before Start`);
     return;
   }
 
@@ -600,8 +602,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'FBA_WS_NOTE') { log('Live feed: ' + msg.text); return; }
   if (msg?.type === 'FBA_WS_STATS') {
     const st = msg.stats || {};
-    const types = Object.entries(st.types || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(', ');
-    log(`Live feed, last 2 min: ${st.events || 0} messages${types ? ' (' + types + ')' : ''}${st.firstBatch ? `, ${st.firstBatch} ignored right after connecting` : ''}`);
+    log(`Live feed, last 10 min: ${st.projects || 0} new project${st.projects === 1 ? '' : 's'}${st.oldProjects ? ` (${st.oldProjects} older re-announced project${st.oldProjects === 1 ? '' : 's'} ignored)` : ''}`);
+    return;
+  }
+  if (msg?.type === 'FBA_WS_PAGE_LOADED') {
+    // Freelancer reloaded the search page: its page script (and the feed in it) started over
+    (async () => {
+      const cfg = await settings();
+      const { watchTabId } = await local('watchTabId');
+      if (!cfg.botOn || cfg.detectMode !== 'live' || !sender.tab || sender.tab.id !== watchTabId) return;
+      if (liveState === 'off') return; // first start: heartbeat handles it
+      await log('Live feed: the search page reloaded — reconnecting now');
+      liveState = 'off'; liveStarting = 0;
+      liveMode(cfg);
+    })();
     return;
   }
   if (msg?.type === 'FBA_WS_STATE_CHANGED') {

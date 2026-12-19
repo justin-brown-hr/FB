@@ -621,15 +621,14 @@
     if (st === 'live') wsEverLive = true;
   };
   const wsSend = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify([JSON.stringify(o)])); };
-  // what arrives on the feed, summed up for the bot log every 2 minutes
-  let wsStats = { events: 0, types: {}, firstBatch: 0 };
-  const wsSeenKinds = new Set();
+  // new projects seen on the feed, summed up for the bot log every 10 minutes
+  let wsStats = { projects: 0, oldProjects: 0 };
   let wsLoginOk = false;
   setInterval(() => {
     if (!wsCfg || wsState !== 'live') return;
     toExtension({ type: 'FBA_WS_STATS', stats: wsStats });
-    wsStats = { events: 0, types: {}, firstBatch: 0 };
-  }, 120000);
+    wsStats = { projects: 0, oldProjects: 0 };
+  }, 600000);
   const wsNote = (text) => toExtension({ type: 'FBA_WS_NOTE', text });
 
   const wsSubscribe = () => {
@@ -670,13 +669,6 @@
         let body = unpack(m.body);
         if (body && typeof body === 'object') { body = { ...body }; body.data = unpack(body.data); if (body.body !== undefined) body.body = unpack(body.body); }
         const type = String((body && typeof body === 'object' && (body.type || (body.body && body.body.type))) || '');
-        const kind = (m.channel || '?') + (type ? ':' + type : '');
-        wsStats.events++; wsStats.types[kind] = (wsStats.types[kind] || 0) + 1;
-        // one example of each new kind of message, so a format change on Freelancer's side shows in the log
-        if (!wsSeenKinds.has(kind) && wsSeenKinds.size < 12) {
-          wsSeenKinds.add(kind);
-          if (!/^subscribe/.test(kind)) wsNote(`first "${kind}" message: ${JSON.stringify(m).slice(0, 220)}`);
-        }
 
         if (m.channel === 'subscribe') {
           const ok = body === 'OK' || (body && (body.body === 'OK' || body.status === 'OK' || body.result === 'OK'));
@@ -687,14 +679,18 @@
         if (m.channel !== 'user' || !body || typeof body !== 'object') continue;
         // the project can sit in body.data, or one level deeper
         const data = (body.data && body.data.id ? body.data : null) || (body.body && body.body.data && body.body.data.id ? body.body.data : null);
-        // new-project messages: "projectSearchActive" (old name), now "project" and "failingProject"
-        if (/^(projectSearchActive|project|failingProject|newProject)$/i.test(type) && data && (data.title || data.name)) {
+        // a newly posted project: "project" (before: "projectSearchActive").
+        // "failingProject" = an OLDER project Freelancer re-announces because it has few bids: never bid on it.
+        if (/^failingProject$/i.test(type)) { wsStats.oldProjects++; continue; }
+        if (/^(projectSearchActive|project|newProject)$/i.test(type) && data && (data.title || data.name)) {
           if (!data.title && data.name) data.title = data.name;
-          if (Date.now() - wsSubscribedAt < 3000) { wsStats.firstBatch++; continue; } // first batch right after subscribing = not new
+          if (Date.now() - wsSubscribedAt < 3000) continue; // first batch right after subscribing = not new
+          wsStats.projects++;
           toExtension({ type: 'FBA_WS_PROJECT', data });
-        } else if (/message|thread|chat/i.test(type)) {
-          toExtension({ type: 'FBA_WS_MESSAGE', kind: type });
+        } else if (/^(private|message|thread|chat)/i.test(type)) {
+          toExtension({ type: 'FBA_WS_MESSAGE', kind: type }); // a chat message: message alert right away
         }
+        // typing, read receipts, bid updates, … are ignored
       }
     };
     ws.onclose = (ev) => {
@@ -727,6 +723,8 @@
       sendResponse({ ok: true });
     }
   });
+
+  if (/^\/search\/projects/.test(location.pathname)) toExtension({ type: 'FBA_WS_PAGE_LOADED' });
 
   // Freelancer is a single-page app: show the panel only on project pages.
   function sync() {
