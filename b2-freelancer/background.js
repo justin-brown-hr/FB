@@ -1,18 +1,22 @@
-// B2 background: relays requests from the Freelancer page / popup to B1 (Claude extension).
-// B1 is found by name, so it works even if its extension ID differs on this PC.
-const B1_FIXED_ID = 'healnpcjminpoeiichodknaejnbjojmp';
-const B1_NAME = 'Bid Assistant B1';
+// B2 background: relays requests from the Freelancer page / popup to the AI extension you chose in the
+// B2 popup: B1 (Claude) or B3 (ChatGPT). Found by name, so it works even if its extension ID differs.
+const AI = {
+  b1: { id: 'healnpcjminpoeiichodknaejnbjojmp', name: 'Bid Assistant B1', label: 'B1 (Claude extension)', short: 'B1' },
+  b3: { id: 'hkipimehdiodcklpedeldgbfpkoblbpa', name: 'Bid Assistant B3', label: 'B3 (ChatGPT extension)', short: 'B3' }
+};
+const getAi = async () => { try { const { aiTarget = 'b1' } = await chrome.storage.sync.get('aiTarget'); return AI[aiTarget] ? aiTarget : 'b1'; } catch (_) { return 'b1'; } };
 
-async function findB1() {
+async function findB1(ai = 'b1') {
+  const A = AI[ai];
   try {
     const all = await chrome.management.getAll();
-    const b1s = all.filter((e) => e.name.startsWith(B1_NAME));
-    const on = b1s.find((e) => e.enabled);
+    const found = all.filter((e) => e.name.startsWith(A.name));
+    const on = found.find((e) => e.enabled);
     if (on) return { id: on.id };
-    if (b1s.length) return { error: 'B1 (Claude extension) is installed but turned off. Enable it in chrome://extensions.' };
-    return { error: 'B1 (Claude extension) is not in this Chrome. If B1 runs on a VPS / other PC, paste the pairing code in the B2 popup (click the B2 icon).' };
+    if (found.length) return { error: `${A.label} is installed but turned off. Enable it in chrome://extensions.` };
+    return { error: `${A.label} is not in this Chrome. If ${A.short} runs on a VPS / other PC, paste the pairing code in the B2 popup (click the B2 icon).` };
   } catch (_) {
-    return { id: B1_FIXED_ID };
+    return { id: A.id };
   }
 }
 
@@ -39,7 +43,8 @@ async function relayJson(relay, path, opts) {
 }
 
 // Returns the message handler for this page connection.
-function remoteSession(pagePort, relay) {
+function remoteSession(pagePort, relay, ai = 'b1') {
+  const W = AI[ai].short;
   let alive = true, jobId = null, finished = false;
   pagePort.onDisconnect.addListener(() => {
     alive = false;
@@ -53,17 +58,18 @@ function remoteSession(pagePort, relay) {
       const lines = [`• Remote mode: relay ${relay.relayUrl}`];
       let ok = false;
       try {
-        const h = await relayJson(relay, '/api/health');
+        const h = await relayJson(relay, '/api/health?ai=' + ai);
         lines.push('✓ Relay reachable, token OK');
-        if (h.b1Online) { lines.push('✓ B1 on the VPS is connected to the relay'); ok = true; }
-        else lines.push('✗ B1 is not connected to the relay. On the VPS: Chrome must be running with B1, with the pairing code saved in the B1 popup.');
+        const online = h.online !== undefined ? h.online : h.b1Online; // older relay: only knows B1
+        if (online) { lines.push(`✓ ${W} on the VPS is connected to the relay`); ok = true; }
+        else lines.push(`✗ ${W} is not connected to the relay. On the VPS: Chrome must be running with ${W}, with the pairing code saved in the ${W} popup.`);
       } catch (e) { lines.push('✗ ' + e.message); }
       post({ type: 'DIAG', ok, lines });
       return;
     }
     if (msg?.type !== 'GENERATE') return;
     try {
-      const { id } = await relayJson(relay, '/api/jobs', { method: 'POST', body: JSON.stringify({ text: msg.text }) });
+      const { id } = await relayJson(relay, '/api/jobs', { method: 'POST', body: JSON.stringify({ text: msg.text, ai }) });
       jobId = id;
       if (!alive) { relayFetch(relay, `/api/jobs/${id}/cancel`, { method: 'POST', body: '{}' }).catch(() => {}); return; }
       let since = 0;
@@ -90,10 +96,11 @@ chrome.runtime.onConnect.addListener(async (pagePort) => {
   const hold = (m) => early.push(m);
   pagePort.onMessage.addListener(hold);
   const relay = await getRelay();
+  const ai = await getAi();
   pagePort.onMessage.removeListener(hold);
 
   if (relay.relayUrl && relay.relayToken) {
-    const handle = remoteSession(pagePort, relay);
+    const handle = remoteSession(pagePort, relay, ai);
     pagePort.onMessage.addListener(handle);
     early.forEach(handle);
     return;
@@ -111,13 +118,13 @@ chrome.runtime.onConnect.addListener(async (pagePort) => {
     try { pagePort.disconnect(); } catch (_) {}
   };
 
-  const found = await findB1();
+  const found = await findB1(ai);
   if (found.error) return fail(found.error);
 
   try {
     b1 = chrome.runtime.connect(found.id, { name: 'bid' });
   } catch (e) {
-    return fail('Cannot reach B1: ' + (e?.message || e));
+    return fail(`Cannot reach ${AI[ai].short}: ` + (e?.message || e));
   }
 
   let finished = false;
@@ -129,8 +136,8 @@ chrome.runtime.onConnect.addListener(async (pagePort) => {
     const err = chrome.runtime.lastError;
     if (!finished) {
       fail(err
-        ? `Cannot reach B1 (${err.message}). Reload both extensions in chrome://extensions, then refresh this page.`
-        : 'B1 refused the connection. Reload both extensions in chrome://extensions (B1 and B2 must be the same version).');
+        ? `Cannot reach ${AI[ai].short} (${err.message}). Reload both extensions in chrome://extensions, then refresh this page.`
+        : `${AI[ai].short} refused the connection. Reload both extensions in chrome://extensions.`);
     } else {
       try { pagePort.disconnect(); } catch (_) {}
     }

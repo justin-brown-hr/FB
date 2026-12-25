@@ -40,14 +40,17 @@ document.getElementById('check').onclick = async () => {
     add('• This tab is not a Freelancer project page (open one to see the buttons)');
   }
 
-  // 2) B1 + claude.ai
-  add('… checking B1');
+  // 2) the chosen AI extension (B1 Claude / B3 ChatGPT) and its chat site
+  const { aiTarget = 'b1' } = await chrome.storage.sync.get('aiTarget');
+  const W = aiTarget === 'b3' ? 'B3' : 'B1', full = aiTarget === 'b3' ? 'Bid Assistant B3 (ChatGPT)' : 'Bid Assistant B1 (Claude)';
+  const wait = `… checking ${W}`;
+  add(wait);
   let answered = false;
   const port = chrome.runtime.connect({ name: 'bid' });
-  const timer = setTimeout(() => { if (!answered) { add('✗ B1 did not answer — is "Bid Assistant B1 (Claude)" installed and enabled?'); port.disconnect(); } }, 15000);
+  const timer = setTimeout(() => { if (!answered) { add(`✗ ${W} did not answer — is "${full}" installed and enabled?`); port.disconnect(); } }, 15000);
   port.onMessage.addListener((m) => {
-    if (m.type === 'DIAG') { answered = true; clearTimeout(timer); out.textContent = out.textContent.replace('… checking B1\n', ''); m.lines.forEach(add); add(m.ok ? '\nAll good ✓' : ''); port.disconnect(); }
-    if (m.type === 'ERROR') { answered = true; clearTimeout(timer); out.textContent = out.textContent.replace('… checking B1\n', ''); add('✗ ' + m.error); }
+    if (m.type === 'DIAG') { answered = true; clearTimeout(timer); out.textContent = out.textContent.replace(wait + '\n', ''); m.lines.forEach(add); add(m.ok ? '\nAll good ✓' : ''); port.disconnect(); }
+    if (m.type === 'ERROR') { answered = true; clearTimeout(timer); out.textContent = out.textContent.replace(wait + '\n', ''); add('✗ ' + m.error); }
   });
   port.postMessage({ type: 'DIAG' });
 };
@@ -187,3 +190,7 @@ $('profilesDefault').onclick = async () => {
   $('profilesText').value = '';
   showProfiles('');
 };
+
+// which AI writes the bids: B1 (Claude) or B3 (ChatGPT)
+chrome.storage.sync.get({ aiTarget: 'b1' }).then(({ aiTarget }) => { $('aiTarget').value = aiTarget; });
+$('aiTarget').onchange = () => chrome.storage.sync.set({ aiTarget: $('aiTarget').value });

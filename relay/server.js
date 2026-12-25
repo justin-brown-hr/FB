@@ -5,11 +5,12 @@
 // Protocol (all requests need "Authorization: Bearer <token>", JSON bodies):
 //   B2  POST /api/jobs                {text}            -> {id}
 //   B2  GET  /api/jobs/:id?since=N    (long-poll 25 s)  -> {id, state, status, bid, error, version}
-//   B1  GET  /api/next                (long-poll 25 s)  -> {id, text}   or 204 when nothing to do
+//   B2  POST /api/jobs                {text, ai}       ai = 'b1' (Claude, default) or 'b3' (ChatGPT)
+//   B1/B3 GET /api/next?ai=b1|b3      (long-poll 25 s)  -> {id, text}   or 204 when nothing to do (no ai = b1)
 //   B1  POST /api/jobs/:id/status     {status}
 //   B1  POST /api/jobs/:id/result     {bid} | {error}
 //   B2  POST /api/jobs/:id/cancel     (B2 stopped waiting; a queued job is dropped)
-//   any GET  /api/health                                -> {ok, b1Online, b1LastSeenSec, queued}
+//   any GET  /api/health?ai=b1|b3                       -> {ok, online, lastSeenSec, b1Online, queued}
 // state: queued -> working -> done | error
 
 const http = require('http');
@@ -32,12 +33,16 @@ if (!TOKEN) {
   else { TOKEN = crypto.randomBytes(24).toString('hex'); fs.writeFileSync(f, TOKEN + '\n', { mode: 0o600 }); }
 }
 
-const BUSY_STATUS = 'Waiting for B1 (busy with another bid)…';
+// Each job is for one AI worker: B1 (Claude) or B3 (ChatGPT). Each worker only gets its own jobs.
+const AI_NAME = { b1: 'B1', b3: 'B3' };
+const aiOf = (v) => (v === 'b3' ? 'b3' : 'b1');
+const busyStatus = (ai) => `Waiting for ${AI_NAME[ai]} (busy with another bid)…`;
+const waitStatus = (ai) => `Waiting for ${AI_NAME[ai]} on the VPS…`;
 const jobs = new Map();     // id -> job
-const queue = [];           // ids waiting for B1
+const queue = [];           // ids waiting for a worker
 const jobWaiters = new Map(); // id -> Set(fn)
-const workerWaiters = new Set();
-let b1LastSeen = 0;
+const workerWaiters = new Set(); // { ai, fn }
+const lastSeen = { b1: 0, b3: 0 };
 
 const now = () => Date.now();
 const view = (j) => ({ id: j.id, state: j.state, status: j.status, bid: j.bid, error: j.error, version: j.version });
@@ -56,10 +61,14 @@ function fail(j, error) {
   touch(j);
 }
 
-function nextJob() {
-  while (queue.length) {
-    const j = jobs.get(queue.shift());
-    if (j && j.state === 'queued') { j.state = 'working'; j.status = 'B1 picked up the job'; j.picked = now(); touch(j); return j; }
+function nextJob(ai) {
+  for (let i = 0; i < queue.length; i++) {
+    const j = jobs.get(queue[i]);
+    if (!j || j.state !== 'queued') { queue.splice(i, 1); i--; continue; }
+    if (j.ai !== ai) continue;
+    queue.splice(i, 1);
+    j.state = 'working'; j.status = `${AI_NAME[ai]} picked up the job`; j.picked = now(); touch(j);
+    return j;
   }
   return null;
 }
@@ -68,15 +77,16 @@ setInterval(() => {
   const t = now();
   for (const j of jobs.values()) {
     if (j.state === 'queued') {
-      // B1 handles one bid at a time: while it is busy, queued jobs wait (B1 doesn't poll then).
-      const busy = [...jobs.values()].some((x) => x.state === 'working');
-      const silent = t - Math.max(j.created, b1LastSeen) > PICKUP_TIMEOUT_MS;
-      if (!busy && silent) fail(j, 'B1 did not pick up the job. Is Chrome with B1 running on the VPS, with the pairing code saved in the B1 popup?');
+      // a worker handles one bid at a time: while it is busy, its queued jobs wait (it doesn't poll then).
+      const W = AI_NAME[j.ai];
+      const busy = [...jobs.values()].some((x) => x.state === 'working' && x.ai === j.ai);
+      const silent = t - Math.max(j.created, lastSeen[j.ai]) > PICKUP_TIMEOUT_MS;
+      if (!busy && silent) fail(j, `${W} did not pick up the job. Is Chrome with ${W} running on the VPS, with the pairing code saved in the ${W} popup?`);
       else if (t - j.created > QUEUE_TIMEOUT_MS) fail(j, 'The job waited too long behind other bids.');
-      else if (busy && j.status !== BUSY_STATUS) { j.status = BUSY_STATUS; touch(j); }
-      else if (!busy && j.status === BUSY_STATUS) { j.status = 'Waiting for B1 on the VPS…'; touch(j); }
+      else if (busy && j.status !== busyStatus(j.ai)) { j.status = busyStatus(j.ai); touch(j); }
+      else if (!busy && j.status === busyStatus(j.ai)) { j.status = waitStatus(j.ai); touch(j); }
     }
-    if (j.state === 'working' && t - j.picked > WORK_TIMEOUT_MS) fail(j, 'B1 took too long to answer.');
+    if (j.state === 'working' && t - j.picked > WORK_TIMEOUT_MS) fail(j, `${AI_NAME[j.ai]} took too long to answer.`);
     if (t - j.updated > KEEP_MS) jobs.delete(j.id);
   }
 }, 5000);
@@ -117,19 +127,22 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && p === '/api/health') {
-      const age = b1LastSeen ? Math.round((now() - b1LastSeen) / 1000) : null;
-      return send(res, 200, { ok: true, b1Online: age !== null && age < 70, b1LastSeenSec: age, queued: queue.length });
+      const ai = aiOf(url.searchParams.get('ai'));
+      const age = (w) => (lastSeen[w] ? Math.round((now() - lastSeen[w]) / 1000) : null);
+      const on = (w) => age(w) !== null && age(w) < 70;
+      return send(res, 200, { ok: true, ai, online: on(ai), lastSeenSec: age(ai), b1Online: on('b1'), b3Online: on('b3'), queued: queue.length });
     }
 
     if (req.method === 'POST' && p === '/api/jobs') {
-      const { text } = await readBody(req);
+      const { text, ai: aiRaw } = await readBody(req);
       if (!text || typeof text !== 'string') return send(res, 400, { error: 'text required' });
-      const busyNow = [...jobs.values()].some((x) => x.state === 'working');
-      const j = { id: crypto.randomBytes(16).toString('hex'), text, state: 'queued', status: busyNow ? BUSY_STATUS : 'Waiting for B1 on the VPS…', bid: null, error: null, version: 1, created: now(), updated: now() };
+      const ai = aiOf(aiRaw);
+      const busyNow = [...jobs.values()].some((x) => x.state === 'working' && x.ai === ai);
+      const j = { id: crypto.randomBytes(16).toString('hex'), text, ai, state: 'queued', status: busyNow ? busyStatus(ai) : waitStatus(ai), bid: null, error: null, version: 1, created: now(), updated: now() };
       jobs.set(j.id, j);
       queue.push(j.id);
-      const w = [...workerWaiters][0];
-      if (w) w();
+      const w = [...workerWaiters].find((x) => x.ai === ai);
+      if (w) w.fn();
       return send(res, 200, { id: j.id });
     }
 
@@ -149,20 +162,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && p === '/api/next') {
-      b1LastSeen = now();
-      const j = nextJob();
+      const ai = aiOf(url.searchParams.get('ai'));
+      lastSeen[ai] = now();
+      const j = nextJob(ai);
       if (j) return send(res, 200, { id: j.id, text: j.text });
       let done = false;
-      const fn = () => {
+      const w = { ai, fn: () => {
         if (done) return;
-        const job = nextJob();
+        const job = nextJob(ai);
         if (!job) return;
-        done = true; clearTimeout(t); workerWaiters.delete(fn); b1LastSeen = now();
+        done = true; clearTimeout(t); workerWaiters.delete(w); lastSeen[ai] = now();
         send(res, 200, { id: job.id, text: job.text });
-      };
-      const t = setTimeout(() => { done = true; workerWaiters.delete(fn); b1LastSeen = now(); send(res, 204); }, WAIT_MS);
-      workerWaiters.add(fn);
-      req.on('close', () => { if (!done) { done = true; clearTimeout(t); workerWaiters.delete(fn); } });
+      } };
+      const t = setTimeout(() => { done = true; workerWaiters.delete(w); lastSeen[ai] = now(); send(res, 204); }, WAIT_MS);
+      workerWaiters.add(w);
+      req.on('close', () => { if (!done) { done = true; clearTimeout(t); workerWaiters.delete(w); } });
       return;
     }
 
@@ -174,9 +188,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && (m = p.match(/^\/api\/jobs\/([\w-]+)\/(status|result)$/))) {
-      b1LastSeen = now();
       const j = jobs.get(m[1]);
       if (!j) return send(res, 404, { error: 'job not found' });
+      lastSeen[j.ai] = now();
       const body = await readBody(req);
       if (m[2] === 'status') { if (j.state === 'working') { j.status = String(body.status || ''); touch(j); } }
       else if (body.error) fail(j, String(body.error));

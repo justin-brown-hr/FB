@@ -344,9 +344,10 @@
     if (/writing/.test(t)) return 'Writing bid…';
     if (/sending/.test(t)) return 'Sending project…';
     // which preparing step, so a long wait can be traced
-    if (/busy with another/.test(t)) return 'Preparing… (B1 is finishing another bid)';
-    if (/waiting for b1/.test(t)) return 'Preparing… (waiting for B1 to pick it up)';
-    if (/picked up/.test(t)) return 'Preparing… (B1 started)';
+    const who = ((t.match(/\bb[13]\b/) || ['the AI'])[0]).toUpperCase().replace('THE AI', 'the AI');
+    if (/busy with another/.test(t)) return `Preparing… (${who} is finishing another bid)`;
+    if (/waiting for b[13]/.test(t)) return `Preparing… (waiting for ${who} to pick it up)`;
+    if (/picked up/.test(t)) return `Preparing… (${who} started)`;
     if (/opening/.test(t)) return 'Preparing… (opening the chat)';
     if (/input box/.test(t)) return 'Preparing… (waiting for the chat to be ready)';
     return 'Preparing…';

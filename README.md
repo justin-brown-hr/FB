@@ -44,6 +44,14 @@ Your list replaces the defaults. Leave the box empty, or click **Use default**, 
 Shortened labels such as "Game Dev | Unity" still match. If the profile doesn't match any row, the profile is left as it is.
 Timelines in hours, weeks or months are converted to days (3 weeks becomes 21).
 
+## B3: ChatGPT instead of Claude
+
+`b3-chatgpt/` is the ChatGPT version of B1. It works the same way, but uses your **BID** chat on **chatgpt.com**.
+- Install it like B1 (**Load unpacked** → `b3-chatgpt`), in the Chrome where your ChatGPT is logged in. With the relay, paste the same pairing code into the B3 popup.
+- In the **B2 popup → AI for writing bids**, choose **ChatGPT (B3)**. The default is **Claude (B1)**.
+- B1 and B3 can both be installed and connected at the same time. Each bid goes only to the AI chosen in B2.
+- B3 finds the chat named **BID**: from the sidebar, from your ChatGPT chat list, or from the chat link saved in the B3 popup (**Use current tab**).
+
 ## Install
 
 1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
