@@ -309,6 +309,35 @@
     return b > 0 ? sleep((a + Math.random() * Math.max(0, b - a)) * 1000) : Promise.resolve();
   };
 
+  // Consent boxes in the bid form, e.g. "By placing a bid, you allow Freelancer.com to share your location…".
+  // Only agreement / consent wording counts: paid upgrades (Sponsored, Highlight, …) and anything with a price never.
+  const CONSENT_RX = /by placing (a|this|your) bid|share your location|\bi (agree|accept|understand|confirm)\b|\bagree to\b|terms (of|and) |consent|acknowledge/i;
+  const UPGRADE_RX = /sponsor|highlight|urgent|featured|seal|guaranteed|\$\s?\d|\d\s?usd|\bupgrade/i;
+  function consentText(box) {
+    const label = box.id && document.querySelector(`label[for="${CSS.escape(box.id)}"]`);
+    if (label && label.innerText.trim()) return label.innerText.trim();
+    let el = box;
+    for (let i = 0; i < 5 && el; i++, el = el.parentElement) {
+      const t = (el.innerText || '').trim();
+      if (t.length > 20) return t.length < 600 ? t : '';
+    }
+    return '';
+  }
+  async function tickConsentBoxes() {
+    const result = { ticked: 0, failed: [] };
+    const boxes = Array.from(document.querySelectorAll('input[type="checkbox"], [role="checkbox"]'))
+      .filter((b) => !b.closest('#fba-panel, #fba-alert'));
+    for (const box of boxes) {
+      const text = consentText(box);
+      if (!text || !CONSENT_RX.test(text) || UPGRADE_RX.test(text)) continue;
+      if (isChecked(box)) continue;
+      await pause();
+      if (await checkBox(box)) result.ticked++;
+      else result.failed.push(text.slice(0, 80));
+    }
+    return result;
+  }
+
   async function placeBid() {
     const ta = findBidTextarea();
     if (!ta || ta.value.trim().length < 100) return { ok: false, text: 'The proposal box is empty or shorter than 100 characters.' };
@@ -321,6 +350,11 @@
       sealed = await checkBox(box);
       if (!sealed) return { ok: false, text: 'Could not tick the SEALED option. Nothing was placed.' };
     }
+
+    // required agreement boxes ("By placing a bid, you allow Freelancer.com to share your location …")
+    const consent = await tickConsentBoxes();
+    if (consent.failed.length) return { ok: false, text: 'Could not tick the required box: "' + consent.failed[0] + '…". Nothing was placed.' };
+    if (consent.ticked) await sleep(300);
 
     const btn = findPlaceBidButton();
     if (!btn) return { ok: false, text: 'The Place Bid button was not found.' };

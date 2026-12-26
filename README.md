@@ -76,7 +76,7 @@ Keep a claude.ai tab open (or let B1 open one). B1 sends the message as you, in 
 Open a project page on freelancer.com and click **Write bid** (top right). A one-line alert at the top center shows progress and then the result. It hides by itself (it stays while your mouse is over it), and × closes it:
 
 - **Success:** the profile matched one of your 6 profiles *and* Claude's reply had a code box. The form is filled, and the alert shows a **Bid** button.
-  Clicking **Bid** ticks **SEALED** under Optional Upgrades and clicks **Place Bid**. Nothing else is ticked.
+  Clicking **Bid** ticks **SEALED** under Optional Upgrades and any required agreement box (e.g. "By placing a bid, you allow Freelancer.com to share your location…"), then clicks **Place Bid**. Paid upgrades are never ticked.
 - **Failed:** there was no code box, or the profile didn't match. The alert lists why. Whatever could be filled is filled, but the Bid button stays grey (inactive), so you place the bid yourself.
 
 ## B1 on a VPS, B2 on your PC
