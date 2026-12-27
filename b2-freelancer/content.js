@@ -254,10 +254,8 @@
     if (r.bid) {
       const ta = findBidTextarea();
       if (ta) { fillTextarea(ta, r.bid); filled.push(['Proposal', r.bid.length + ' characters']); }
-      else { copyText(r.bid).catch(() => {}); problems.push('Proposal box not found — bid copied to clipboard.'); }
+      else problems.push('Proposal box not found on the page.');
       if (r.bid.length < 100) problems.push('Bid is shorter than Freelancer\'s 100-character minimum.');
-    } else {
-      copyText(reply).catch(() => {});
     }
     return { success: !!(r.profile && r.bid) && !r.rateMissing, filled, problems, parsed: r };
   }
@@ -520,8 +518,7 @@
     if (busy) return Promise.resolve({ ok: false, error: 'Already writing a bid.' });
     let settle;
     const outcome = new Promise((r) => { settle = r; });
-    const text = projectText();
-    copyText(text).catch(() => {});
+    const text = projectText(); // sent to the AI directly; your clipboard is left alone
 
     busy = true;
     setBidReady(false);
