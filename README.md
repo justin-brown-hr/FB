@@ -90,6 +90,13 @@ Open a project page on freelancer.com and click **Write bid** (top right). A one
 3. B2's popup should say **All good ✓**.
 
 If your VPS provider has its own firewall or security group, allow TCP port 8787 there. Chrome on the VPS must keep running and stay logged in to claude.ai.
+
+**A second relay** (for a second, separate setup), next to the first one:
+```bash
+sudo bash FB/relay/setup2.sh
+```
+It uses port **8788**, its own token (`relay/token2.txt`) and its own service (`bid-relay2`), and prints its own pairing code. The first relay isn't touched.
+For more relays, run `sudo bash FB/relay/setup.sh 3` (port 8789), and so on.
 To use B1 and B2 in the same Chrome again, clear the pairing code.
 
 Advanced: the relay uses plain HTTP. For HTTPS, put it behind your own domain (e.g. `caddy reverse-proxy --from bids.example.com --to 127.0.0.1:8787`) and use `https://bids.example.com/<token>` as the pairing code.

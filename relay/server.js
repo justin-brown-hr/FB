@@ -28,7 +28,7 @@ const KEEP_MS = 30 * 60000;
 
 let TOKEN = process.env.RELAY_TOKEN;
 if (!TOKEN) {
-  const f = path.join(__dirname, 'token.txt');
+  const f = path.join(__dirname, process.env.TOKEN_FILE || 'token.txt'); // relay 2, 3, …: token2.txt, token3.txt
   if (fs.existsSync(f)) TOKEN = fs.readFileSync(f, 'utf8').trim();
   else { TOKEN = crypto.randomBytes(24).toString('hex'); fs.writeFileSync(f, TOKEN + '\n', { mode: 0o600 }); }
 }
@@ -206,5 +206,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Bid Assistant relay listening on http://${HOST}:${PORT}`);
-  console.log(`Token: ${process.env.RELAY_TOKEN ? '(from RELAY_TOKEN)' : TOKEN + '  (saved in relay/token.txt)'}`);
+  console.log(`Token: ${process.env.RELAY_TOKEN ? '(from RELAY_TOKEN)' : TOKEN + `  (saved in relay/${process.env.TOKEN_FILE || 'token.txt'})`}`);
 });
