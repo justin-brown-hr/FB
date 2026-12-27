@@ -174,15 +174,21 @@ async function generate(projectText, status) {
   const deadline = Date.now() + (Number(settings.timeoutSec) || 240) * 1000;
   let lastText = null;
   let stableCount = 0;
+  let sameSince = Date.now();
   while (Date.now() < deadline) {
     await sleep(1000);
     let s;
     try { s = await ask(tab.id, { type: 'STATE' }); } catch (_) { continue; } // page may be re-rendering
     const started = s.msgCount > before.msgCount || (s.lastText && s.lastText !== before.lastText);
-    if (!started || s.streaming || !s.lastText) { stableCount = 0; lastText = s.lastText; continue; }
+    if (s.lastText !== lastText) sameSince = Date.now();
+    if (!started || !s.lastText) { stableCount = 0; lastText = s.lastText; continue; }
+    // finished: ChatGPT shows its Copy/👍 buttons, or the "writing" signal is off and the text is stable.
+    // Safety net: text unchanged for 10 s counts as finished even if a "writing" signal seems stuck.
+    const stuckButDone = Date.now() - sameSince >= 10000;
+    if (s.streaming && !s.finished && !stuckButDone) { stableCount = 0; lastText = s.lastText; continue; }
     if (s.lastText === lastText) stableCount++; else stableCount = 0;
     lastText = s.lastText;
-    if (stableCount >= 2) return s.lastText.trim();
+    if (stableCount >= 2 || (s.finished && stableCount >= 1) || stuckButDone) return s.lastText.trim();
   }
   if (lastText && lastText !== before.lastText) return lastText.trim();
   throw new Error('Timed out waiting for ChatGPT\'s reply.');

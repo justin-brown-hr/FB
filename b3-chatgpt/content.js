@@ -42,6 +42,16 @@
     return Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
   }
 
+  // the conversation turn around an assistant message (ChatGPT wraps each turn in an <article>)
+  const turnOf = (el) => (el && (el.closest('article, [data-testid^="conversation-turn"]') || el.parentElement)) || null;
+
+  // ChatGPT shows Copy / 👍 / 👎 / read-aloud buttons under an answer only once it is finished
+  function turnFinished(el) {
+    const turn = turnOf(el);
+    if (!turn) return false;
+    return !!turn.querySelector('[data-testid="copy-turn-action-button"], [data-testid="good-response-turn-action-button"], [data-testid="bad-response-turn-action-button"], button[aria-label="Copy" i], button[aria-label="Good response" i], button[aria-label="Read aloud" i]');
+  }
+
   function messageText(el) {
     if (!el) return '';
     // the answer's rendered markdown (skips "Thought for …" reasoning panels)
@@ -73,12 +83,17 @@
 
   function state() {
     const msgs = assistantMessages();
+    // the last answer that has text (skips empty placeholders, e.g. after a "thinking" block)
+    let last = null, lastText = '';
+    for (let i = msgs.length - 1; i >= 0; i--) { const t = messageText(msgs[i]); if (t) { last = msgs[i]; lastText = t; break; } }
+    const finished = !!last && turnFinished(last);
     return {
       loggedOut: isLoggedOut(),
       hasInput: !!findInput(),
-      streaming: isStreaming(),
+      streaming: finished ? false : isStreaming(),
+      finished,
       msgCount: msgs.length,
-      lastText: messageText(msgs[msgs.length - 1])
+      lastText
     };
   }
 
