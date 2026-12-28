@@ -57,8 +57,11 @@ function waitForTabComplete(tabId, timeout = 30000) {
   });
 }
 
-async function ask(tabId, msg) {
-  return chrome.tabs.sendMessage(tabId, msg);
+async function ask(tabId, msg, timeout = 20000) {
+  return Promise.race([
+    chrome.tabs.sendMessage(tabId, msg),
+    sleep(timeout).then(() => { throw new Error('The ChatGPT tab does not respond.'); })
+  ]);
 }
 
 // Chrome's Memory Saver unloads background tabs; reload such a tab before using it.
@@ -161,37 +164,59 @@ async function generate(projectText, status) {
   }
   if (st.streaming) throw new Error('ChatGPT is still answering in the BID chat. Try again when it is done.');
 
-  const before = st;
   const prompt = (settings.promptTemplate || '{project}').includes('{project}')
-    ? settings.promptTemplate.replace('{project}', projectText)
+    ? settings.promptTemplate.replace('{project}', () => projectText)
     : `${settings.promptTemplate}\n\n${projectText}`;
 
-  status('Sending project to ChatGPT…');
-  const sent = await ask(tab.id, { type: 'SEND', text: prompt });
-  if (!sent?.ok) throw new Error(sent?.error || 'Failed to send the message to ChatGPT.');
+  // an answer to the very same project from an earlier try: must not be taken for the new one
+  const earlier = ((await ask(tab.id, { type: 'STATE', prompt })).answer || {}).text || '';
 
-  status('ChatGPT is writing the bid…');
-  const deadline = Date.now() + (Number(settings.timeoutSec) || 240) * 1000;
-  let lastText = null;
-  let stableCount = 0;
-  let sameSince = Date.now();
-  while (Date.now() < deadline) {
-    await sleep(1000);
-    let s;
-    try { s = await ask(tab.id, { type: 'STATE' }); } catch (_) { continue; } // page may be re-rendering
-    const started = s.msgCount > before.msgCount || (s.lastText && s.lastText !== before.lastText);
-    if (s.lastText !== lastText) sameSince = Date.now();
-    if (!started || !s.lastText) { stableCount = 0; lastText = s.lastText; continue; }
-    // finished: ChatGPT shows its Copy/👍 buttons, or the "writing" signal is off and the text is stable.
-    // Safety net: text unchanged for 10 s counts as finished even if a "writing" signal seems stuck.
-    const stuckButDone = Date.now() - sameSince >= 10000;
-    if (s.streaming && !s.finished && !stuckButDone) { stableCount = 0; lastText = s.lastText; continue; }
-    if (s.lastText === lastText) stableCount++; else stableCount = 0;
-    lastText = s.lastText;
-    if (stableCount >= 2 || (s.finished && stableCount >= 1) || stuckButDone) return s.lastText.trim();
+  status('Sending project to ChatGPT…');
+  try {
+    const sent = await ask(tab.id, { type: 'SEND', text: prompt });
+    if (!sent?.ok) throw new Error(sent?.error || 'Failed to send the message to ChatGPT.');
+    status('ChatGPT is writing the bid…');
+    return await waitForAnswer(tab.id, prompt, earlier, Number(settings.timeoutSec) || 240);
+  } finally {
+    ask(tab.id, { type: 'DONE' }, 3000).catch(() => {}); // the label on chatgpt.com: "B3 ready" again
   }
-  if (lastText && lastText !== before.lastText) return lastText.trim();
-  throw new Error('Timed out waiting for ChatGPT\'s reply.');
+}
+
+// Wait until the answer to `prompt` is complete. How long its text must stay unchanged first:
+const STILL_SEC = {
+  finished: 1,    // ChatGPT shows its Copy / 👍 buttons under the answer
+  stopped: 3,     // the stop button was there and is gone now
+  noSignal: 15,   // neither was ever seen: wait longer, a pause while typing must not cut the bid off
+  stuck: 30       // the stop button is still shown, but nothing changes any more (only with a code box)
+};
+const NO_ANSWER_SEC = 90; // nothing readable, and ChatGPT isn't writing
+
+async function waitForAnswer(tabId, prompt, earlier, timeoutSec) {
+  const start = Date.now();
+  let text = '', since = Date.now(), lastBusy = Date.now(), sawStop = false, s = null;
+  while (Date.now() - start < timeoutSec * 1000) {
+    await sleep(1000);
+    try { s = await ask(tabId, { type: 'STATE', prompt, skip: earlier }, 8000); } catch (_) { continue; } // page may be re-rendering
+    const a = (s && s.answer) || { text: '' };
+    if (s && s.streaming) { lastBusy = Date.now(); sawStop = true; }
+    if (a.text !== text) { text = a.text; since = Date.now(); }
+    if (!text) {
+      if (Date.now() - lastBusy > NO_ANSWER_SEC * 1000) break;
+      continue;
+    }
+    const still = (Date.now() - since) / 1000;
+    const need = s.streaming ? (a.finished ? STILL_SEC.stopped * 2 : /```/.test(text) ? STILL_SEC.stuck : Infinity)
+      : a.finished ? STILL_SEC.finished : sawStop ? STILL_SEC.stopped : STILL_SEC.noSignal;
+    if (still >= need) { chrome.storage.local.remove('lastReport'); return text; }
+  }
+  if (text) throw new Error('ChatGPT did not finish its answer in time.');
+  // nothing readable: keep a description of the page (no chat text) for the B3 popup
+  let report = '';
+  try { report = (await ask(tabId, { type: 'REPORT', prompt }, 8000)).text; } catch (e) { report = 'no report: ' + (e?.message || e); }
+  await chrome.storage.local.set({ lastReport: `${new Date().toLocaleString()}\n${report}` });
+  throw new Error('B3 could not read ChatGPT\'s answer on the page.' +
+    (s?.hidden ? ' The ChatGPT tab is in the background: turn on "Switch to the ChatGPT tab while writing" in the B3 popup (Advanced).' : '') +
+    ' Open the B3 popup and click "Copy report".');
 }
 
 // ---------- setup check (B2 popup "Check setup") ----------

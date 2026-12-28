@@ -48,3 +48,11 @@ $('test').onclick = async () => {
   const t = r?.text || 'No answer';
   say(t, t.startsWith('✗') ? '#eb5757' : '#6fcf97');
 };
+
+// only shown after B3 failed to read an answer
+chrome.storage.local.get('lastReport').then(({ lastReport }) => { if (lastReport) $('reportBox').style.display = ''; });
+$('copyReport').onclick = async () => {
+  const { lastReport } = await chrome.storage.local.get('lastReport');
+  await navigator.clipboard.writeText(lastReport || '');
+  say('Report copied ✓');
+};
