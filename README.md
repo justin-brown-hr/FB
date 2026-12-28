@@ -51,8 +51,9 @@ Timelines in hours, weeks or months are converted to days (3 weeks becomes 21).
 - In the **B2 popup → AI for writing bids**, choose **ChatGPT (B3)**. The default is **Claude (B1)**.
 - B1 and B3 can both be installed and connected at the same time. Each bid goes only to the AI chosen in B2.
 - B3 finds its answer by looking for the project text it sent and reading what comes after it, so it doesn't depend on ChatGPT's page layout and never returns an older bid.
+  Chrome pauses drawing in background tabs. If nothing new appears there for 10 seconds, B3 shows the ChatGPT tab until the answer is complete, then goes back to the tab you were on. Keep that Chrome window open, not minimized.
   If it can't read an answer, B2 says so, and the B3 popup shows **Copy report** (page layout only, no chat text).
-- B3 finds the chat named **BID**: from the sidebar, from your ChatGPT chat list, or from the chat link saved in the B3 popup (**Use current tab**).
+- B3 finds the chat named **BID**: from the sidebar, from your ChatGPT chat list (read from chatgpt.com with that tab's login), or from the chat link saved in the B3 popup (**Use current tab**).
 
 ## Install
 

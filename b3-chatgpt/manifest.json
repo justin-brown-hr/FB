@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bid Assistant B3 (ChatGPT)",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "The ChatGPT version of B1: receives Freelancer project details from B2, asks your BID chat on chatgpt.com, and returns the bid proposal.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqWSzss8qsntd0cHYIvVyOOHVOC/dBM77k3rJIdnzFpeErfgpXUgvqN8292B0D2ekW83wfpFXPUXqsRgBD7uhYdXFmxL5Yr2Wc5Xp1M1wKDqtKWRDqUNv/FNRR8ngLr42F84kS7WiIe2/n3SlYJr0G/Z7lYF+nlwW+NxdrIvrWraSU0sTUykBTtmjfVbbscsHq10bqwSFEVCpHo9Q0hdZFoQBH3ObM222BJplMxgIF6fICj0lDh/H1ZNXlS6eX7V8oOgS//P04Lg1qC6yWRneXGRjROxNqA7DBbausaFm41n46/k/TqAzKX7Qw/NFwdW5ySNI03QYQ1bJKSCVdjSRRQIDAQAB",
   "permissions": [

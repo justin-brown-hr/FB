@@ -337,7 +337,9 @@
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     switch (msg?.type) {
       case 'PING': sendResponse({ ok: true, url: location.href }); return;
-      case 'STATE': sendResponse(state(msg.prompt, msg.skip)); return;
+      case 'STATE':
+        if (msg.label && document.getElementById('fba-b3-badge')) badge(msg.label, '#d97757');
+        sendResponse(state(msg.prompt, msg.skip)); return;
       case 'REPORT': sendResponse({ text: report(msg.prompt) }); return;
       case 'DONE': if (document.getElementById('fba-b3-badge')) ready(); sendResponse({ ok: true }); return;
       case 'FIND_CHAT_LINK':

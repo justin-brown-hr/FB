@@ -191,32 +191,68 @@ const STILL_SEC = {
 };
 const NO_ANSWER_SEC = 90; // nothing readable, and ChatGPT isn't writing
 
+// Chrome pauses drawing in a background tab, so a finished answer may not be on the page until the tab is shown.
+const SHOW_TAB_SEC = 10; // background tab and nothing new on the page for this long: show it
+
 async function waitForAnswer(tabId, prompt, earlier, timeoutSec) {
   const start = Date.now();
-  let text = '', since = Date.now(), lastBusy = Date.now(), sawStop = false, s = null;
-  while (Date.now() - start < timeoutSec * 1000) {
-    await sleep(1000);
-    try { s = await ask(tabId, { type: 'STATE', prompt, skip: earlier }, 8000); } catch (_) { continue; } // page may be re-rendering
-    const a = (s && s.answer) || { text: '' };
-    if (s && s.streaming) { lastBusy = Date.now(); sawStop = true; }
-    if (a.text !== text) { text = a.text; since = Date.now(); }
-    if (!text) {
-      if (Date.now() - lastBusy > NO_ANSWER_SEC * 1000) break;
-      continue;
+  const secs = () => Math.round((Date.now() - start) / 1000);
+  const version = chrome.runtime.getManifest().version;
+  let text = '', since = start, lastBusy = start, sawStop = false, s = null, silent = 0, undo = null;
+  const show = async () => { undo = await showTab(tabId); since = lastBusy = Date.now(); };
+
+  try {
+    while (Date.now() - start < timeoutSec * 1000) {
+      await sleep(1000);
+      const label = `B3 ${version}: writing bid… ${secs()} s` + (secs() > 30 ? ` (${text.length} characters read)` : '');
+      try { s = await ask(tabId, { type: 'STATE', prompt, skip: earlier, label }, 8000); silent = 0; }
+      catch (_) { // page is re-rendering, or Chrome froze the background tab
+        if (++silent >= 2 && !undo) await show();
+        continue;
+      }
+      const a = (s && s.answer) || { text: '' };
+      if (s.streaming) { lastBusy = Date.now(); sawStop = true; }
+      if (a.text !== text) { text = a.text; since = Date.now(); }
+      const still = (Date.now() - since) / 1000;
+
+      // background tab: only an answer with its Copy / 👍 buttons is surely complete
+      if (s.hidden && !undo && !(text && a.finished)) {
+        if (still >= SHOW_TAB_SEC) await show();
+        continue;
+      }
+      if (!text) {
+        if (Date.now() - lastBusy > NO_ANSWER_SEC * 1000) break;
+        continue;
+      }
+      const need = s.streaming ? (a.finished ? STILL_SEC.stopped * 2 : /```/.test(text) ? STILL_SEC.stuck : Infinity)
+        : a.finished ? STILL_SEC.finished : sawStop ? STILL_SEC.stopped : STILL_SEC.noSignal;
+      if (still >= need) { chrome.storage.local.remove('lastReport'); return text; }
     }
-    const still = (Date.now() - since) / 1000;
-    const need = s.streaming ? (a.finished ? STILL_SEC.stopped * 2 : /```/.test(text) ? STILL_SEC.stuck : Infinity)
-      : a.finished ? STILL_SEC.finished : sawStop ? STILL_SEC.stopped : STILL_SEC.noSignal;
-    if (still >= need) { chrome.storage.local.remove('lastReport'); return text; }
+    // no complete answer: keep a description of the page (no chat text) for the B3 popup
+    let report = '';
+    try { report = (await ask(tabId, { type: 'REPORT', prompt }, 8000)).text; } catch (e) { report = 'no report: ' + (e?.message || e); }
+    await chrome.storage.local.set({ lastReport: `${new Date().toLocaleString()} | after ${secs()} s | characters read: ${text.length} | tab shown: ${!!undo}\n${report}` });
+    throw new Error((text ? 'ChatGPT did not finish its answer in time.' : 'B3 could not read ChatGPT\'s answer.') +
+      (s?.hidden ? ' The ChatGPT window is minimized or covered: keep it visible.' : '') + ' Open the B3 popup and click "Copy report".');
+  } finally {
+    if (undo) await undo().catch(() => {});
   }
-  if (text) throw new Error('ChatGPT did not finish its answer in time.');
-  // nothing readable: keep a description of the page (no chat text) for the B3 popup
-  let report = '';
-  try { report = (await ask(tabId, { type: 'REPORT', prompt }, 8000)).text; } catch (e) { report = 'no report: ' + (e?.message || e); }
-  await chrome.storage.local.set({ lastReport: `${new Date().toLocaleString()}\n${report}` });
-  throw new Error('B3 could not read ChatGPT\'s answer on the page.' +
-    (s?.hidden ? ' The ChatGPT tab is in the background: turn on "Switch to the ChatGPT tab while writing" in the B3 popup (Advanced).' : '') +
-    ' Open the B3 popup and click "Copy report".');
+}
+
+// Bring the ChatGPT tab to the front of its window. Returns a function that puts everything back.
+async function showTab(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const win = await chrome.windows.get(tab.windowId);
+    const [current] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+    if (win.state === 'minimized') await chrome.windows.update(win.id, { state: 'normal' });
+    await chrome.tabs.update(tabId, { active: true });
+    return async () => {
+      // unless you changed tabs yourself meanwhile
+      if (current && current.id !== tabId && (await chrome.tabs.get(tabId)).active) await chrome.tabs.update(current.id, { active: true });
+      if (win.state === 'minimized') await chrome.windows.update(win.id, { state: 'minimized' });
+    };
+  } catch (_) { return async () => {}; }
 }
 
 // ---------- setup check (B2 popup "Check setup") ----------
